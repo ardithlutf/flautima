@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app.dart';
+import '../core/app_controller.dart';
 import '../models/project_config.dart';
 import 'analyze/analyze_page.dart';
 import 'dashboard/dashboard_page.dart';
@@ -9,9 +11,10 @@ import 'log_drawer.dart';
 import 'onboarding/onboarding_page.dart';
 import 'scheduler/scheduler_page.dart';
 import 'settings/settings_page.dart';
+import 'shell_nav.dart';
 import 'theme.dart';
-
-enum ShellPage { dashboard, scheduler, history, analyze, settings }
+import 'widgets/key_bindings.dart';
+import 'widgets/pressable.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -23,8 +26,14 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   ShellPage _page = ShellPage.dashboard;
 
-  void _select(ShellPage page) {
-    setState(() => _page = page);
+  /// Where Settings should open; a new object each time, so it can repeat.
+  SettingsTarget? _target;
+
+  void _select(ShellPage page, {SettingsSection? section}) {
+    setState(() {
+      _page = page;
+      _target = section == null ? null : SettingsTarget(section);
+    });
     final controller = AppScope.read(context);
     if (page == ShellPage.dashboard) controller.refreshInspection();
     if (page == ShellPage.scheduler) controller.refreshLaunchdStatus();
@@ -50,22 +59,44 @@ class _AppShellState extends State<AppShell> {
       ShellPage.scheduler => const SchedulerPage(),
       ShellPage.history => const HistoryPage(),
       ShellPage.analyze => const AnalyzePage(),
-      ShellPage.settings => const SettingsPage(),
+      ShellPage.settings => SettingsPage(target: _target),
     };
 
-    return Scaffold(
-      body: Row(
-        children: [
-          _Sidebar(page: _page, onSelect: _select),
-          Expanded(
-            child: Column(
-              children: [
-                Expanded(child: page),
-                if (controller.logDrawerOpen && controller.activeRun != null) const LogDrawer(),
-              ],
-            ),
+    SingleActivator key(LogicalKeyboardKey key) => SingleActivator(key, meta: true, includeRepeats: false);
+    return KeyBindings(
+      bindings: {
+        key(LogicalKeyboardKey.digit1): () => _select(ShellPage.dashboard),
+        key(LogicalKeyboardKey.digit2): () => _select(ShellPage.scheduler),
+        key(LogicalKeyboardKey.digit3): () => _select(ShellPage.history),
+        key(LogicalKeyboardKey.digit4): () => _select(ShellPage.analyze),
+        key(LogicalKeyboardKey.digit5): () => _select(ShellPage.settings),
+        key(LogicalKeyboardKey.comma): () => _select(ShellPage.settings),
+        key(LogicalKeyboardKey.keyR): () => controller.refreshInspection(force: true),
+        key(LogicalKeyboardKey.keyL): () {
+          if (controller.activeRun != null) controller.toggleLogDrawer();
+        },
+      },
+      child: ShellNav(
+        open: _select,
+        child: Scaffold(
+          body: Row(
+            children: [
+              // Tab goes through the sidebar, then the page, then the log.
+              FocusTraversalGroup(
+                child: _Sidebar(page: _page, onSelect: _select),
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    Expanded(child: FocusTraversalGroup(child: page)),
+                    if (controller.logDrawerOpen && controller.activeRun != null)
+                      FocusTraversalGroup(child: const LogDrawer()),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -96,19 +127,16 @@ class _Sidebar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 22, 18, 20),
             child: Row(
               children: [
-                Container(
+                Image.asset(
+                  'assets/icon/logo_mark.png',
                   width: 30,
                   height: 30,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Palette.accent, Palette.accentDeep]),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.bolt_rounded, size: 18, color: Color(0xFF04202F)),
+                  filterQuality: FilterQuality.medium,
                 ),
                 const SizedBox(width: 10),
                 const Text(
                   'Flautima',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+                  style: TextStyle(fontSize: AppText.title, fontWeight: FontWeight.w800, letterSpacing: -0.2),
                 ),
               ],
             ),
@@ -116,12 +144,14 @@ class _Sidebar extends StatelessWidget {
           _NavItem(
             icon: Icons.dashboard_outlined,
             label: 'Dashboard',
+            shortcut: '⌘1',
             selected: page == ShellPage.dashboard,
             onTap: () => onSelect(ShellPage.dashboard),
           ),
           _NavItem(
             icon: Icons.schedule_outlined,
             label: 'Scheduler',
+            shortcut: '⌘2',
             selected: page == ShellPage.scheduler,
             onTap: () => onSelect(ShellPage.scheduler),
             badge: enabledJobs > 0 ? '$enabledJobs' : null,
@@ -129,22 +159,26 @@ class _Sidebar extends StatelessWidget {
           _NavItem(
             icon: Icons.history,
             label: 'Build History',
+            shortcut: '⌘3',
             selected: page == ShellPage.history,
             onTap: () => onSelect(ShellPage.history),
           ),
           _NavItem(
             icon: Icons.analytics_outlined,
             label: 'Analyze',
+            shortcut: '⌘4',
             selected: page == ShellPage.analyze,
             onTap: () => onSelect(ShellPage.analyze),
           ),
           _NavItem(
             icon: Icons.tune,
             label: 'Settings',
+            shortcut: '⌘5',
             selected: page == ShellPage.settings,
             onTap: () => onSelect(ShellPage.settings),
           ),
           const Spacer(),
+          const _BuildActivity(),
           if (project != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -152,7 +186,10 @@ class _Sidebar extends StatelessWidget {
             ),
           const Padding(
             padding: EdgeInsets.fromLTRB(18, 6, 18, 16),
-            child: Text('v1.0.0 · macOS', style: TextStyle(fontSize: 11, color: Palette.textMuted)),
+            child: Text(
+              'v1.0.0 · macOS',
+              style: TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
+            ),
           ),
         ],
       ),
@@ -166,6 +203,7 @@ class _NavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.shortcut,
     this.badge,
   });
 
@@ -173,6 +211,7 @@ class _NavItem extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final String shortcut;
   final String? badge;
 
   @override
@@ -180,46 +219,83 @@ class _NavItem extends StatelessWidget {
     final color = selected ? Palette.accent : Palette.textSecondary;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      child: Material(
-        color: selected ? Palette.accent.withValues(alpha: 0.1) : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(9),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              children: [
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 10),
-                Expanded(
+      child: Pressable(
+        color: selected ? Palette.accent.withValues(alpha: 0.1) : Palette.none,
+        selected: selected,
+        tooltip: '$label  $shortcut',
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: AppText.body,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? Palette.text : Palette.textSecondary,
+                  ),
+                ),
+              ),
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Palette.accent.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
                   child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: selected ? Palette.text : Palette.textSecondary,
+                    badge!,
+                    style: const TextStyle(
+                      fontSize: AppText.caption,
+                      color: Palette.accent,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                if (badge != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: Palette.accent.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      badge!,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Palette.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Queued and running builds, visible from every page.
+class _BuildActivity extends StatelessWidget {
+  const _BuildActivity();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context);
+    final pending = controller.runs.where((run) => run.isPending).toList();
+    if (pending.isEmpty) return const SizedBox.shrink();
+    final running = pending.where((run) => run.isRunning).length;
+    final queued = pending.length - running;
+    final ActiveRun shown = pending.firstWhere((run) => run.isRunning, orElse: () => pending.first);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+      child: Pressable(
+        color: Palette.accent.withValues(alpha: 0.1),
+        tooltip: 'Show the build log',
+        onTap: () => controller.selectRun(shown),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              Icon(running > 0 ? Icons.autorenew : Icons.hourglass_empty, size: 16, color: Palette.accent),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  [if (running > 0) '$running running', if (queued > 0) '$queued queued'].join(' · '),
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: AppText.small, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -267,7 +343,7 @@ class _ProjectSwitcher extends StatelessWidget {
                   child: Text(
                     candidate.name,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
+                    style: const TextStyle(fontSize: AppText.body),
                   ),
                 ),
               ],
@@ -280,7 +356,10 @@ class _ProjectSwitcher extends StatelessWidget {
             children: [
               Icon(Icons.add, size: 16, color: Palette.accent),
               SizedBox(width: 8),
-              Text('Add project…', style: TextStyle(fontSize: 13, color: Palette.accent)),
+              Text(
+                'Add project…',
+                style: TextStyle(fontSize: AppText.body, color: Palette.accent),
+              ),
             ],
           ),
         ),
@@ -289,7 +368,7 @@ class _ProjectSwitcher extends StatelessWidget {
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: Palette.surfaceHigh,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: Palette.border),
         ),
         child: Row(
@@ -304,12 +383,12 @@ class _ProjectSwitcher extends StatelessWidget {
                   Text(
                     project.name,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w700),
                   ),
                   Text(
                     _baseName(project.path),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: Palette.textMuted),
+                    style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
                   ),
                 ],
               ),
@@ -321,4 +400,3 @@ class _ProjectSwitcher extends StatelessWidget {
     );
   }
 }
-

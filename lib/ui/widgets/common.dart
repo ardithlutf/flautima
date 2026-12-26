@@ -23,7 +23,7 @@ class StatusChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppRadius.full),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -36,7 +36,7 @@ class StatusChip extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: AppText.small,
               fontWeight: FontWeight.w600,
               color: color,
               height: 1.2,
@@ -49,6 +49,25 @@ class StatusChip extends StatelessWidget {
     return Tooltip(message: tooltip!, child: chip);
   }
 }
+
+Color runStatusColor(String status) => switch (status) {
+      RunStatus.success => Palette.success,
+      RunStatus.failed => Palette.danger,
+      RunStatus.cancelled => Palette.warning,
+      RunStatus.queued => Palette.textMuted,
+      RunStatus.running => Palette.accent,
+      _ => Palette.textSecondary,
+    };
+
+/// Tells statuses apart without relying on color.
+IconData runStatusIcon(String status) => switch (status) {
+      RunStatus.success => Icons.check_circle_outline,
+      RunStatus.failed => Icons.error_outline,
+      RunStatus.cancelled => Icons.block,
+      RunStatus.queued => Icons.hourglass_empty,
+      RunStatus.running => Icons.autorenew,
+      _ => Icons.article_outlined,
+    };
 
 class RunStatusChip extends StatelessWidget {
   const RunStatusChip({super.key, required this.status});
@@ -94,7 +113,7 @@ class SectionCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? Palette.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         border: Border.all(color: borderColor ?? Palette.border),
       ),
       child: child,
@@ -155,7 +174,7 @@ class ErrorCard extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Palette.danger.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: Palette.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
@@ -172,14 +191,14 @@ class ErrorCard extends StatelessWidget {
                   style: const TextStyle(
                     color: Palette.danger,
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                    fontSize: AppText.body,
                   ),
                 ),
                 if (suggestion != null && suggestion!.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
                     suggestion!,
-                    style: const TextStyle(color: Palette.text, fontSize: 12.5, height: 1.4),
+                    style: const TextStyle(color: Palette.text, fontSize: AppText.body, height: 1.4),
                   ),
                 ],
               ],

@@ -6,6 +6,8 @@ import '../../models/scheduled_job.dart';
 import '../theme.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/form_widgets.dart';
+import '../widgets/notice.dart';
+import '../widgets/pressable.dart';
 import '../widgets/segment_bar.dart';
 
 /// Values collected by the job editor dialog.
@@ -26,27 +28,43 @@ class JobFormResult {
 
   /// Rebuilds [base] with the edited fields, keeping run history intact.
   ScheduledJob applyTo(ScheduledJob base) => ScheduledJob(
-        id: base.id,
-        projectId: base.projectId,
-        environmentId: environmentId,
-        enabled: enabled,
-        scheduleType: scheduleType,
-        cronOrCalendarSpec: spec,
-        buildOptions: buildOptions,
-        launchAgentLabel: base.launchAgentLabel,
-        lastRunAt: base.lastRunAt,
-        lastStatus: base.lastStatus,
-        lastExitCode: base.lastExitCode,
-        lastDurationMs: base.lastDurationMs,
-        lastLogPath: base.lastLogPath,
-      );
+    id: base.id,
+    projectId: base.projectId,
+    environmentId: environmentId,
+    enabled: enabled,
+    scheduleType: scheduleType,
+    cronOrCalendarSpec: spec,
+    buildOptions: buildOptions,
+    launchAgentLabel: base.launchAgentLabel,
+    lastRunAt: base.lastRunAt,
+    lastStatus: base.lastStatus,
+    lastExitCode: base.lastExitCode,
+    lastDurationMs: base.lastDurationMs,
+    lastLogPath: base.lastLogPath,
+  );
 }
 
 Future<JobFormResult?> showJobDialog(BuildContext context, {ScheduledJob? existing}) {
-  return showAppDialog<JobFormResult>(
+  return showAppDialog<JobFormResult>(context, width: 560, child: _JobDialog(existing: existing));
+}
+
+/// Asks for a new job, saves it and reports the result.
+Future<void> createJobWithDialog(BuildContext context) async {
+  final controller = AppScope.read(context);
+  final result = await showJobDialog(context);
+  if (result == null) return;
+  final error = await controller.createJob(
+    environmentId: result.environmentId,
+    scheduleType: result.scheduleType,
+    spec: result.spec,
+    buildOptions: result.buildOptions,
+    enabled: result.enabled,
+  );
+  if (!context.mounted) return;
+  showNotice(
     context,
-    width: 560,
-    child: _JobDialog(existing: existing),
+    error == null ? 'Scheduled job created.' : 'Saved, but macOS could not schedule it: $error',
+    error: error != null,
   );
 }
 
@@ -92,10 +110,10 @@ class _JobDialogState extends State<_JobDialog> {
     _kind = existing == null
         ? 'daily'
         : existing.scheduleType == ScheduleType.oneoff
-            ? 'oneoff'
-            : existing.weekday != null
-                ? 'weekly'
-                : 'daily';
+        ? 'oneoff'
+        : existing.weekday != null
+        ? 'weekly'
+        : 'daily';
     final spec = existing?.cronOrCalendarSpec ?? const <String, int>{};
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _date = DateTime(
@@ -117,13 +135,7 @@ class _JobDialogState extends State<_JobDialog> {
         return;
       }
       scheduleType = ScheduleType.oneoff;
-      spec = {
-        'year': _date.year,
-        'month': _date.month,
-        'day': _date.day,
-        'hour': _hour,
-        'minute': _minute,
-      };
+      spec = {'year': _date.year, 'month': _date.month, 'day': _date.day, 'hour': _hour, 'minute': _minute};
     } else if (_kind == 'weekly') {
       scheduleType = ScheduleType.calendar;
       spec = {'weekday': _weekday, 'hour': _hour, 'minute': _minute};
@@ -131,13 +143,15 @@ class _JobDialogState extends State<_JobDialog> {
       scheduleType = ScheduleType.calendar;
       spec = {'hour': _hour, 'minute': _minute};
     }
-    Navigator.of(context).pop(JobFormResult(
-      environmentId: envId,
-      scheduleType: scheduleType,
-      spec: spec,
-      buildOptions: _options,
-      enabled: _enabled,
-    ));
+    Navigator.of(context).pop(
+      JobFormResult(
+        environmentId: envId,
+        scheduleType: scheduleType,
+        spec: spec,
+        buildOptions: _options,
+        enabled: _enabled,
+      ),
+    );
   }
 
   static String _two(int value) => value.toString().padLeft(2, '0');
@@ -152,7 +166,7 @@ class _JobDialogState extends State<_JobDialog> {
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.dark(
             primary: Palette.accent,
-            onPrimary: Color(0xFF04202F),
+            onPrimary: Palette.onAccent,
             surface: Palette.surfaceHigh,
             onSurface: Palette.text,
           ),
@@ -192,7 +206,7 @@ class _JobDialogState extends State<_JobDialog> {
         const SizedBox(height: 4),
         const Text(
           'Runs headless via launchd — even when Flautima is closed.',
-          style: TextStyle(fontSize: 12, color: Palette.textMuted),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted),
         ),
         const SizedBox(height: 18),
         Row(
@@ -205,10 +219,7 @@ class _JobDialogState extends State<_JobDialog> {
                   const FieldLabel('Environment'),
                   AppDropdown<String>(
                     value: envId,
-                    items: [
-                      for (final env in envs)
-                        DropdownMenuItem(value: env.id, child: Text(env.label)),
-                    ],
+                    items: [for (final env in envs) DropdownMenuItem(value: env.id, child: Text(env.label))],
                     onChanged: (value) {
                       if (value != null) setState(() => _environmentId = value);
                     },
@@ -256,22 +267,22 @@ class _JobDialogState extends State<_JobDialog> {
         ],
         if (_kind == 'oneoff') ...[
           const FieldLabel('Date'),
-          InkWell(
+          Pressable(
             onTap: _pickDate,
-            borderRadius: BorderRadius.circular(9),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
               decoration: BoxDecoration(
-                color: Palette.bg,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: Palette.border),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: Palette.controlBorder),
               ),
               child: Row(
                 children: [
                   const Icon(Icons.calendar_today_outlined, size: 15, color: Palette.textSecondary),
                   const SizedBox(width: 9),
-                  Text('${_date.year}-${_two(_date.month)}-${_two(_date.day)}',
-                      style: const TextStyle(fontSize: 13)),
+                  Text(
+                    '${_date.year}-${_two(_date.month)}-${_two(_date.day)}',
+                    style: const TextStyle(fontSize: AppText.body),
+                  ),
                   const Spacer(),
                   const Icon(Icons.edit_calendar_outlined, size: 15, color: Palette.textMuted),
                 ],
@@ -290,10 +301,7 @@ class _JobDialogState extends State<_JobDialog> {
                   const FieldLabel('Hour (24h)'),
                   AppDropdown<int>(
                     value: _hour,
-                    items: [
-                      for (var h = 0; h < 24; h++)
-                        DropdownMenuItem(value: h, child: Text(_two(h))),
-                    ],
+                    items: [for (var h = 0; h < 24; h++) DropdownMenuItem(value: h, child: Text(_two(h)))],
                     onChanged: (value) {
                       if (value != null) setState(() => _hour = value);
                     },
@@ -309,10 +317,7 @@ class _JobDialogState extends State<_JobDialog> {
                   const FieldLabel('Minute'),
                   AppDropdown<int>(
                     value: _minute,
-                    items: [
-                      for (var m = 0; m < 60; m++)
-                        DropdownMenuItem(value: m, child: Text(_two(m))),
-                    ],
+                    items: [for (var m = 0; m < 60; m++) DropdownMenuItem(value: m, child: Text(_two(m)))],
                     onChanged: (value) {
                       if (value != null) setState(() => _minute = value);
                     },
@@ -368,7 +373,10 @@ class _JobDialogState extends State<_JobDialog> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(_error!, style: const TextStyle(color: Palette.danger, fontSize: 12)),
+          Text(
+            _error!,
+            style: const TextStyle(color: Palette.danger, fontSize: AppText.small),
+          ),
         ],
         const SizedBox(height: 18),
         Row(

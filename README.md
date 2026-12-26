@@ -56,22 +56,32 @@ never touch your real Application Support, Logs or LaunchAgents directories.
 
 ## First launch / onboarding
 
-1. **Intro** – what Flautima does, plus a download of
-   [`flautima-project-setup.md`](assets/skills/flautima-project-setup.md): a skill
+1. **Welcome** – what Flautima does, plus a download of
+   [`flautima-project-setup.md`](docs/skills/flautima-project-setup.md): a skill
    to give an AI agent in your own project so it is refactored to fit Flautima.
-2. **Codebase** – pick or paste a Flutter project folder (validated as
+2. **Project** – pick or paste a Flutter project folder (validated as
    `pubspec.yaml` + `lib/`); if you point at a parent folder it offers the
    sub-folders that look like projects.
-3. **FVM** – shows whether `fvm` is installed and the pinned version, with one-click
-   `brew install fvm`, `fvm install <version>` and `fvm use <version>`.
-4. **Git** – repository status, remote, dirty files, SSH/credential hints, plus
-   `git init` / `git remote add origin …` helpers.
-5. **Connection test** – preflight checks (flutter, fvm, git remote, fastlane,
-   credentials) before the first build.
+3. **Check** – preflight checks (Flutter, git remote, Android and Xcode tools,
+   credentials) before the first build. Two optional panels help fix things:
+   - *Flutter version (FVM)*: `brew install fvm`, `fvm install <version>` and
+     `fvm use <version>` in one click;
+   - *Git repository*: status, remote and credential hints, plus `git init` /
+     `git remote add origin …`.
 
 Progress is persisted in `state.json` (`onboardingStep`), so quitting mid-wizard
 resumes exactly where you left off. Adding another project later reuses the same
 wizard with a Cancel button.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘1 – ⌘5 | Dashboard, Scheduler, Build History, Analyze, Settings |
+| ⌘, | Settings |
+| ⌘↩ | Start the build chosen on the dashboard |
+| ⌘R | Refresh the project |
+| ⌘L | Show or hide the log |
 
 ## Analyze
 

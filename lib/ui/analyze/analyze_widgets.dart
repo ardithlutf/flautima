@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/analysis_controller.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pressable.dart';
 
 /// Shows [loadable]: progress, the error with a retry, or its data.
 class LoadableView<T> extends StatelessWidget {
@@ -67,14 +68,16 @@ class LoadableView<T> extends StatelessWidget {
   }
 }
 
-/// A headline number with its caption.
+/// A headline number with its caption; with [onTap] it is a filter.
 class StatTile extends StatelessWidget {
-  const StatTile({super.key, required this.label, required this.value, this.color, this.tooltip});
+  const StatTile({super.key, required this.label, required this.value, this.color, this.tooltip, this.onTap, this.selected = false});
 
   final String label;
   final String value;
   final Color? color;
   final String? tooltip;
+  final VoidCallback? onTap;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -82,8 +85,14 @@ class StatTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       decoration: BoxDecoration(
         color: Palette.surface,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: Palette.border),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(
+          color: selected
+              ? Palette.accent
+              : onTap == null
+                  ? Palette.border
+                  : Palette.controlBorder,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -91,12 +100,21 @@ class StatTile extends StatelessWidget {
         children: [
           Text(
             value,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color ?? Palette.text),
+            style: TextStyle(fontSize: AppText.title, fontWeight: FontWeight.w700, color: color ?? Palette.text),
           ),
-          Text(label, style: const TextStyle(fontSize: 11, color: Palette.textMuted)),
+          Text(label, style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted)),
         ],
       ),
     );
+    if (onTap != null) {
+      return Pressable(
+        onTap: onTap,
+        radius: AppRadius.lg,
+        selected: selected,
+        tooltip: tooltip,
+        child: tile,
+      );
+    }
     return tooltip == null ? tile : Tooltip(message: tooltip!, child: tile);
   }
 }
@@ -121,7 +139,7 @@ class Panel extends StatelessWidget {
               Flexible(child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
               if (count != null) ...[
                 const SizedBox(width: 8),
-                Text(count!, style: const TextStyle(fontSize: 12, color: Palette.textMuted)),
+                Text(count!, style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted)),
               ],
             ],
           ),
@@ -150,12 +168,12 @@ class Fact extends StatelessWidget {
         children: [
           SizedBox(
             width: 150,
-            child: Text(label, style: const TextStyle(fontSize: 12, color: Palette.textMuted)),
+            child: Text(label, style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted)),
           ),
           Expanded(
             child: SelectableText(
               value,
-              style: TextStyle(fontSize: 12.5, color: color ?? Palette.text),
+              style: TextStyle(fontSize: AppText.body, color: color ?? Palette.text),
             ),
           ),
         ],
@@ -197,7 +215,7 @@ class FigureRow extends StatelessWidget {
                   name,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: mono ? 11.5 : 12.5,
+                    fontSize: mono ? AppText.small : AppText.body,
                     fontFamily: mono ? Palette.monoFamily : null,
                     color: onTap == null ? Palette.text : Palette.accent,
                   ),
@@ -205,7 +223,7 @@ class FigureRow extends StatelessWidget {
                 if (detail != null)
                   Text(
                     detail!,
-                    style: const TextStyle(fontSize: 11, color: Palette.textMuted),
+                    style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
                   ),
               ],
             ),
@@ -213,7 +231,7 @@ class FigureRow extends StatelessWidget {
           if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           if (figure.isNotEmpty) ...[
             const SizedBox(width: 12),
-            Text(figure, style: const TextStyle(fontSize: 12, color: Palette.textSecondary)),
+            Text(figure, style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary)),
           ],
         ],
       ),
@@ -222,7 +240,7 @@ class FigureRow extends StatelessWidget {
     final named = Tooltip(message: name, child: row);
     return onTap == null
         ? named
-        : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: named);
+        : Pressable(onTap: onTap, radius: AppRadius.sm, child: named);
   }
 }
 
@@ -239,7 +257,7 @@ class SearchField extends StatelessWidget {
     return TextField(
       controller: controller,
       onChanged: onChanged,
-      style: const TextStyle(fontSize: 12.5),
+      style: const TextStyle(fontSize: AppText.body),
       decoration: InputDecoration(
         hintText: hint,
         prefixIcon: const Icon(Icons.search, size: 16, color: Palette.textMuted),

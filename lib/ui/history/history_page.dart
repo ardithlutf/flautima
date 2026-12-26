@@ -4,155 +4,188 @@ import '../../app.dart';
 import '../../models/build_record.dart';
 import '../../models/project_config.dart';
 import '../../util/format.dart';
+import '../analyze/analyze_widgets.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/form_widgets.dart';
+import '../widgets/page_scaffold.dart';
+import '../widgets/segment_bar.dart';
+import 'record_row.dart';
 
-/// AUT-5: persisted build history with log replay and artifact reveal.
-class HistoryPage extends StatelessWidget {
+/// AUT-5: persisted build history with search, filters, logs and artifacts.
+class HistoryPage extends StatefulWidget {
   const HistoryPage({super.key});
+
+  @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  static const String _any = '';
+
+  final TextEditingController _search = TextEditingController();
+  String _status = _any;
+  String _kind = _any;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  bool _matches(BuildRecord record, ProjectConfig project) {
+    if (_status != _any && record.status != _status) return false;
+    if (_kind != _any && record.kind != _kind) return false;
+    final query = _search.text.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    return [
+      record.title,
+      RunKind.label(record.kind),
+      project.environmentById(record.environmentId)?.label ?? '',
+      record.meta['error'] ?? '',
+      ...record.artifacts.map((path) => path.split('/').last),
+    ].any((text) => text.toLowerCase().contains(query));
+  }
+
+  static String _day(DateTime? time) {
+    if (time == null) return 'Unknown date';
+    final now = DateTime.now();
+    final days = DateTime.utc(now.year, now.month, now.day)
+        .difference(DateTime.utc(time.year, time.month, time.day))
+        .inDays;
+    if (days == 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    return formatDateTime(time).split(' ').first;
+  }
+
+  void _clear() => setState(() {
+        _search.clear();
+        _status = _any;
+        _kind = _any;
+      });
 
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final project = controller.activeProject;
-    final records = project == null ? const <BuildRecord>[] : controller.state.historyFor(project.id);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Build history', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 4),
-              Text(
-                'Every build and upload run for ${project?.name ?? 'this project'} — newest first. Logs stay on disk under ~/Library/Logs/Flautima.',
-                style: const TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: records.isEmpty
-              ? const EmptyHint(
-                  icon: Icons.history,
-                  title: 'No runs yet',
-                  message:
-                      'Builds, uploads and scheduled jobs you run will be listed here with their logs and artifacts.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(24, 2, 24, 28),
-                  itemCount: records.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) => _RecordRow(
-                    record: records[index],
-                    project: project!,
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _RecordRow extends StatelessWidget {
-  const _RecordRow({required this.record, required this.project});
-
-  final BuildRecord record;
-  final ProjectConfig project;
-
-  IconData get _icon {
-    switch (record.kind) {
-      case RunKind.apk:
-        return Icons.android;
-      case RunKind.androidUpload:
-        return Icons.cloud_upload_outlined;
-      case RunKind.iosUpload:
-        return Icons.flight_takeoff;
-      case RunKind.firebaseUpload:
-        return Icons.local_fire_department_outlined;
-      case RunKind.scheduledJob:
-        return Icons.schedule;
-      default:
-        return Icons.build_outlined;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = AppScope.of(context);
-    final env = project.environmentById(record.environmentId);
-    final started = record.startedAtLocal;
-    final duration = record.duration;
-    final parts = <String>[
-      RunKind.label(record.kind),
-      if (env != null) env.label,
-      formatDateTime(started),
-      if (duration != null) formatDuration(duration),
-      if (record.exitCode != null && record.status != RunStatus.success) 'exit ${record.exitCode}',
+    final all = project == null ? const <BuildRecord>[] : controller.state.historyFor(project.id);
+    final shown = [
+      for (final record in all)
+        if (_matches(record, project!)) record,
     ];
-
-    return SectionCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: Palette.surfaceHigh,
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: Palette.border),
-            ),
-            child: Icon(_icon, size: 17, color: Palette.textSecondary),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return PageScaffold(
+      title: 'Build history',
+      subtitle: all.isEmpty
+          ? 'Every build and upload, newest first'
+          : shown.length == all.length
+              ? '${all.length} run${all.length == 1 ? '' : 's'} of ${project!.name}, newest first'
+              : '${shown.length} of ${all.length} runs of ${project!.name}',
+      child: all.isEmpty
+          ? const EmptyHint(
+              icon: Icons.history,
+              title: 'No runs yet',
+              message: 'Builds, uploads and scheduled jobs you run will be listed here with their logs and artifacts.',
+            )
+          : Column(
               children: [
-                Text(
-                  record.title,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  parts.join(' · '),
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+                _filters(all),
+                Expanded(
+                  child: shown.isEmpty
+                      ? EmptyHint(
+                          icon: Icons.filter_alt_off_outlined,
+                          title: 'No runs match',
+                          message: 'Try another search or filter.',
+                          action: OutlinedButton(onPressed: _clear, child: const Text('Clear filters')),
+                        )
+                      : _list(shown, project!),
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _filters(List<BuildRecord> all) {
+    final kinds = {for (final record in all) record.kind, if (_kind != _any) _kind};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.md),
+      child: Row(
+        children: [
+          Expanded(
+            child: SearchField(
+              hint: 'Search title, environment, error or file',
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+            ),
           ),
-          if (record.artifacts.isNotEmpty) ...[
-            const SizedBox(width: 10),
-            StatusChip(
-              label: '${record.artifacts.length} artifact${record.artifacts.length == 1 ? '' : 's'}',
-              color: Palette.success,
-              icon: Icons.inventory_2_outlined,
-              tooltip: record.artifacts.join('\n'),
+          const SizedBox(width: AppSpace.md),
+          SegmentBar<String>(
+            value: _status,
+            onChanged: (value) => setState(() => _status = value),
+            options: const [
+              SegmentOption(value: _any, label: 'All'),
+              SegmentOption(value: RunStatus.success, label: 'Succeeded'),
+              SegmentOption(value: RunStatus.failed, label: 'Failed'),
+              SegmentOption(value: RunStatus.cancelled, label: 'Cancelled'),
+            ],
+          ),
+          const SizedBox(width: AppSpace.md),
+          SizedBox(
+            width: 170,
+            child: Semantics(
+              label: 'Type',
+              child: AppDropdown<String>(
+                value: _kind,
+                items: [
+                  const DropdownMenuItem(value: _any, child: Text('All types')),
+                  for (final kind in kinds)
+                    DropdownMenuItem(
+                      value: kind,
+                      child: Text(RunKind.label(kind), overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _kind = value ?? _any),
+              ),
             ),
-          ],
-          const SizedBox(width: 10),
-          RunStatusChip(status: record.status),
-          const SizedBox(width: 12),
-          if (record.artifacts.isNotEmpty)
-            OutlinedButton.icon(
-              onPressed: () => controller.revealPath(record.artifacts.first),
-              icon: const Icon(Icons.folder_open_outlined, size: 15),
-              label: const Text('Reveal'),
-            ),
-          const SizedBox(width: 8),
-          OutlinedButton.icon(
-            onPressed: () => controller.openHistoryRecord(record),
-            icon: const Icon(Icons.article_outlined, size: 15),
-            label: const Text('View log'),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _list(List<BuildRecord> records, ProjectConfig project) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
+      itemCount: records.length,
+      itemBuilder: (context, index) {
+        final record = records[index];
+        final day = _day(record.startedAtLocal);
+        final first = index == 0 || _day(records[index - 1].startedAtLocal) != day;
+        return Column(
+          key: ValueKey(record.id),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (first)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.md, 0, AppSpace.sm),
+                child: Semantics(
+                  header: true,
+                  child: Text(day, style: Theme.of(context).textTheme.labelMedium),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpace.sm),
+              child: SectionCard(
+                padding: const EdgeInsets.all(AppSpace.xs),
+                child: RecordRow(
+                  record: record,
+                  project: project,
+                  status: RunStatusChip(status: record.status),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

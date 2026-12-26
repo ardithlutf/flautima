@@ -3,9 +3,8 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../models/models.dart';
 import '../theme.dart';
+import '../widgets/pressable.dart';
 import 'codebase_step.dart';
-import 'fvm_step.dart';
-import 'git_step.dart';
 import 'intro_step.dart';
 import 'preflight_step.dart';
 
@@ -24,8 +23,6 @@ class OnboardingPage extends StatelessWidget {
     final Widget body = switch (step) {
       OnboardingStep.intro => const IntroStep(),
       OnboardingStep.codebase => const CodebaseStep(),
-      OnboardingStep.fvm => const FvmStep(),
-      OnboardingStep.git => const GitStep(),
       _ => PreflightStep(onDone: onDone),
     };
 
@@ -79,19 +76,11 @@ class _StepRail extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 26, 22, 6),
             child: Row(
               children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(colors: [Palette.accent, Palette.accentDeep]),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.bolt_rounded, size: 18, color: Color(0xFF04202F)),
-                ),
+                Image.asset('assets/icon/logo_mark.png', width: 30, height: 30, filterQuality: FilterQuality.medium),
                 const SizedBox(width: 10),
                 const Text(
                   'Flautima',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+                  style: TextStyle(fontSize: AppText.title, fontWeight: FontWeight.w800, letterSpacing: -0.2),
                 ),
               ],
             ),
@@ -99,8 +88,8 @@ class _StepRail extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
             child: Text(
-              adding ? 'Add another project' : 'Set up in a few steps',
-              style: const TextStyle(fontSize: 12.5, color: Palette.textMuted),
+              adding ? 'Add another project' : 'Set up in three steps',
+              style: const TextStyle(fontSize: AppText.body, color: Palette.textMuted),
             ),
           ),
           for (var i = 0; i < OnboardingStep.ordered.length; i++)
@@ -127,12 +116,12 @@ class _StepRail extends StatelessWidget {
                         Text(
                           project.name,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w700),
                         ),
                         Text(
                           project.path,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: Palette.textMuted),
+                          style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
                         ),
                       ],
                     ),
@@ -153,7 +142,7 @@ class _StepRail extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(22, 0, 22, 20),
               child: Text(
                 'Progress is saved as you go — closing the app keeps your place.',
-                style: TextStyle(fontSize: 11, color: Palette.textMuted, height: 1.4),
+                style: TextStyle(fontSize: AppText.caption, color: Palette.textMuted, height: 1.4),
               ),
             ),
         ],
@@ -192,7 +181,8 @@ class _RailStep extends StatelessWidget {
             ? Icons.check_circle
             : Icons.radio_button_unchecked;
 
-    return InkWell(
+    return Pressable(
+      selected: active,
       onTap: enabled && !active ? onTap : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 9),
@@ -204,7 +194,7 @@ class _RailStep extends StatelessWidget {
               child: Text(
                 '${index + 1}. $label',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: AppText.body,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: active ? Palette.text : (done ? Palette.textSecondary : Palette.textMuted),
                 ),

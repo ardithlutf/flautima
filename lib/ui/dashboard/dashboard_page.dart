@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'app_header.dart';
-import 'env_selector.dart';
 import 'git_graph_panel.dart';
-import 'quick_actions.dart';
+import 'recent_builds.dart';
+import 'ship_card.dart';
+import 'status_strip.dart';
 
-/// DSH: project header, environment selector, quick actions and git graph.
+/// DSH: project header, build status, the ship card and recent activity.
 class DashboardPage extends StatelessWidget {
   const DashboardPage({super.key});
 
@@ -27,21 +29,27 @@ class DashboardPage extends StatelessWidget {
         ),
       );
     }
-    return Scrollbar(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: const [
-            AppHeader(),
-            SizedBox(height: 16),
-            EnvSelector(),
-            SizedBox(height: 16),
-            QuickActions(),
-            SizedBox(height: 16),
-            GitGraphPanel(),
-          ],
-        ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpace.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppHeader(),
+          const SizedBox(height: AppSpace.lg),
+          const StatusStrip(),
+          ShipCard(key: ValueKey(project.id)),
+          const SizedBox(height: AppSpace.lg),
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: RecentBuilds()),
+              SizedBox(width: AppSpace.lg),
+              Expanded(flex: 2, child: ScheduledSummary()),
+            ],
+          ),
+          const SizedBox(height: AppSpace.lg),
+          const GitGraphPanel(),
+        ],
       ),
     );
   }

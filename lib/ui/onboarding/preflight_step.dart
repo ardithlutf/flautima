@@ -4,6 +4,9 @@ import '../../app.dart';
 import '../../models/preflight.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pressable.dart';
+import 'fvm_panel.dart';
+import 'git_panel.dart';
 import 'step_heading.dart';
 
 /// ONB-6: non-destructive connection test checklist.
@@ -26,6 +29,51 @@ class _PreflightStepState extends State<PreflightStep> {
       final project = controller.activeProject;
       if (project != null) controller.runPreflight(project);
     });
+  }
+
+  /// Open panels; until the user decides, a Git problem opens its panel.
+  final Map<String, bool> _open = {};
+
+  Widget _panel(String id, String title, String hint, bool openAtFirst, Widget child) {
+    final open = _open[id] ?? openAtFirst;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpace.sm),
+      child: SectionCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Pressable(
+              radius: AppRadius.xl,
+              expanded: open,
+              onTap: () => setState(() => _open[id] = !open),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.lg),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(title, style: Theme.of(context).textTheme.titleSmall),
+                          Text(hint, style: Theme.of(context).textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                    Icon(open ? Icons.expand_less : Icons.expand_more, size: 18, color: Palette.textSecondary),
+                  ],
+                ),
+              ),
+            ),
+            if (open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+                child: child,
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _statusIcon(String status) {
@@ -85,7 +133,7 @@ class _PreflightStepState extends State<PreflightStep> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const StepHeading(
-          title: 'Connection test',
+          title: 'Check your setup',
           subtitle:
               'Flautima checks your local toolchain, git remote and stored credentials. Nothing is modified and nothing is uploaded.',
         ),
@@ -132,13 +180,13 @@ class _PreflightStepState extends State<PreflightStep> {
                                 Expanded(
                                   child: Text(
                                     checks[i].title,
-                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                    style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                                 Text(
                                   _statusLabel(checks[i].status),
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: AppText.caption,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 0.6,
                                     color: _statusColor(checks[i].status),
@@ -150,7 +198,7 @@ class _PreflightStepState extends State<PreflightStep> {
                               const SizedBox(height: 3),
                               Text(
                                 checks[i].detail,
-                                style: const TextStyle(fontSize: 12, color: Palette.textSecondary),
+                                style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary),
                               ),
                             ],
                             if (checks[i].hint != null && checks[i].hint!.isNotEmpty) ...[
@@ -158,7 +206,7 @@ class _PreflightStepState extends State<PreflightStep> {
                               Text(
                                 checks[i].hint!,
                                 style: const TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: AppText.small,
                                   color: Palette.textMuted,
                                   height: 1.4,
                                 ),
@@ -174,6 +222,22 @@ class _PreflightStepState extends State<PreflightStep> {
             ],
           ),
         ),
+        if (project != null) ...[
+          _panel(
+            'fvm',
+            'Flutter version (FVM)',
+            'Optional. Installs or links the Flutter version your project pins.',
+            false,
+            FvmPanel(onChanged: () => controller.runPreflight(project)),
+          ),
+          _panel(
+            'git',
+            'Git repository',
+            'Optional. Shows branches and changes on the dashboard. Flautima never commits or pushes.',
+            checks.any((check) => check.id == 'git' && (check.isWarning || check.isFailure)),
+            GitPanel(onChanged: () => controller.runPreflight(project)),
+          ),
+        ],
         const SizedBox(height: 18),
         Row(
           children: [
@@ -198,7 +262,7 @@ class _PreflightStepState extends State<PreflightStep> {
         const SizedBox(height: 12),
         const Text(
           'Warnings are non-blocking: credential checks are optional for local APK builds and can be completed later in Settings → Credentials.',
-          style: TextStyle(fontSize: 11.5, color: Palette.textMuted, height: 1.45),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.45),
         ),
       ],
     );

@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// Small uppercase caption above a form control.
+/// Caption above a form control. Prefer [LabeledField], which also names the
+/// control for screen readers.
 class FieldLabel extends StatelessWidget {
   const FieldLabel(this.label, {super.key});
 
@@ -13,14 +14,28 @@ class FieldLabel extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Text(
-        label.toUpperCase(),
+        label,
         style: const TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.7,
-          color: Palette.textMuted,
+          fontSize: AppText.small,
+          fontWeight: FontWeight.w600,
+          color: Palette.textSecondary,
         ),
       ),
+    );
+  }
+}
+
+/// One form control under its label, read out as a single element.
+class LabeledField extends StatelessWidget {
+  const LabeledField({super.key, required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [FieldLabel(label), child]),
     );
   }
 }
@@ -42,22 +57,30 @@ class ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                if (subtitle != null)
-                  Text(subtitle!, style: const TextStyle(fontSize: 11.5, color: Palette.textMuted)),
-              ],
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
+                    ),
+                ],
+              ),
             ),
-          ),
-          Switch(value: value, onChanged: onChanged),
-        ],
+            Switch(value: value, onChanged: onChanged),
+          ],
+        ),
       ),
     );
   }
@@ -84,8 +107,8 @@ class AppDropdown<T> extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: Palette.bg,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: Palette.border),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: Palette.controlBorder),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
@@ -95,12 +118,9 @@ class AppDropdown<T> extends StatelessWidget {
           dropdownColor: Palette.surfaceHigh,
           isDense: true,
           isExpanded: true,
-          style: TextStyle(
-            fontSize: 13,
-            color: enabled ? Palette.text : Palette.textMuted,
-          ),
+          style: TextStyle(fontSize: AppText.body, color: enabled ? Palette.text : Palette.textMuted),
           icon: const Icon(Icons.expand_more, size: 18, color: Palette.textSecondary),
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
       ),
     );
@@ -108,4 +128,4 @@ class AppDropdown<T> extends StatelessWidget {
 }
 
 /// Monospace text style for paths and identifiers.
-const TextStyle monoText = TextStyle(fontFamily: Palette.monoFamily, fontSize: 12);
+const TextStyle monoText = TextStyle(fontFamily: Palette.monoFamily, fontSize: AppText.small);

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -7,6 +9,7 @@ import '../../models/project_config.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_widgets.dart';
+import '../widgets/notice.dart';
 
 /// Editable environment mapping (SET-1) with live validation (DSH-4).
 class EnvEditorCard extends StatefulWidget {
@@ -28,7 +31,7 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
   late final TextEditingController _keychainRef;
   late final TextEditingController _keystore;
   late String _track;
-  bool _expanded = false;
+  String? _valuesError;
   bool _saving = false;
 
   @override
@@ -42,7 +45,9 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
     _values = TextEditingController(text: _lines(env.dartDefines));
     _keychainRef = TextEditingController(text: env.keychainCredentialRef);
     _keystore = TextEditingController();
-    _track = PlayTrack.selectable.contains(env.androidTrackDefault) ? env.androidTrackDefault : PlayTrack.internal;
+    _track = PlayTrack.selectable.contains(env.androidTrackDefault)
+        ? env.androidTrackDefault
+        : PlayTrack.internal;
   }
 
   @override
@@ -101,22 +106,16 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
   }
 
   Future<void> _save() async {
-    final invalid = _values.text
-        .split('\n')
-        .any((line) => line.trim().isNotEmpty && line.indexOf('=') <= 0);
+    final invalid = _values.text.split('\n').any((line) => line.trim().isNotEmpty && line.indexOf('=') <= 0);
     if (invalid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Each dart define line must look like KEY=VALUE.')),
-      );
+      setState(() => _valuesError = 'Each line must look like KEY=VALUE.');
       return;
     }
     setState(() => _saving = true);
     await AppScope.read(context).saveEnvironmentProfile(_draft());
     if (!mounted) return;
     setState(() => _saving = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${_draft().label} environment saved.')),
-    );
+    showNotice(context, '${_draft().label} environment saved.');
   }
 
   Future<void> _saveKeystore() async {
@@ -124,23 +123,23 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
     final draft = _draft();
     final error = await controller.saveKeystorePassword(draft, _keystore.text);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(error ?? 'Keystore password stored in Keychain for ${draft.label}.')),
+    showNotice(
+      context,
+      error ?? 'Keystore password stored in Keychain for ${draft.label}.',
+      error: error != null,
     );
     if (error == null) _keystore.clear();
   }
 
   Widget _field(String label, TextEditingController controller, {String? hint}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        FieldLabel(label),
-        TextField(
-          controller: controller,
-          style: monoText,
-          decoration: InputDecoration(hintText: hint),
-        ),
-      ],
+    return LabeledField(
+      label: label,
+      child: TextField(
+        controller: controller,
+        style: monoText,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(hintText: hint),
+      ),
     );
   }
 
@@ -183,6 +182,10 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
     final controller = AppScope.of(context);
     final draft = _draft();
     final issues = controller.validateEnvironment(draft, widget.project);
+    // Compares the text too: a half-typed line is not part of the draft yet.
+    final dirty =
+        jsonEncode(draft.toJson()) != jsonEncode(widget.env.toJson()) ||
+        _values.text.trim() != _lines(widget.env.dartDefines);
     final hasKeystore = controller.keystorePasswordEnvs.contains(widget.env.id);
 
     return SectionCard(
@@ -190,137 +193,133 @@ class _EnvEditorCardState extends State<EnvEditorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Row(
+          if (hasKeystore || issues.isNotEmpty) ...[
+            Wrap(
+              spacing: AppSpace.sm,
+              runSpacing: AppSpace.sm,
               children: [
-                const Icon(Icons.layers_outlined, size: 17, color: Palette.textSecondary),
-                const SizedBox(width: 10),
-                Text(draft.label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-                const SizedBox(width: 10),
-                Text('id: ${widget.env.id}', style: const TextStyle(fontSize: 11.5, color: Palette.textMuted)),
-                const Spacer(),
                 if (hasKeystore)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: StatusChip(label: 'keystore in Keychain', color: Palette.success, icon: Icons.key),
+                  const StatusChip(
+                    label: 'Keystore password stored',
+                    color: Palette.success,
+                    icon: Icons.key,
                   ),
                 if (issues.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: StatusChip(
-                      label: '${issues.length} issue${issues.length == 1 ? '' : 's'}',
-                      color: issues.any((issue) => issue.blocking) ? Palette.danger : Palette.warning,
-                      icon: Icons.warning_amber_rounded,
-                      tooltip: issues.map((issue) => issue.message).join('\n'),
-                    ),
+                  StatusChip(
+                    label: '${issues.length} issue${issues.length == 1 ? '' : 's'}, listed below',
+                    color: issues.any((issue) => issue.blocking) ? Palette.danger : Palette.warning,
+                    icon: Icons.warning_amber_rounded,
                   ),
-                Icon(
-                  _expanded ? Icons.expand_less : Icons.expand_more,
-                  size: 18,
-                  color: Palette.textSecondary,
-                ),
               ],
             ),
+            const SizedBox(height: AppSpace.md),
+          ],
+          _pair(
+            _field('Label', _label),
+            _field('Flavor (--flavor)', _flavor, hint: 'Leave empty to auto-detect'),
           ),
-          if (_expanded) ...[
-            const SizedBox(height: 14),
-            _pair(_field('Label', _label), _field('Flavor (--flavor)', _flavor, hint: 'Leave empty to auto-detect')),
-            _pair(
-              _field('Target entry point (--target)', _target, hint: 'lib/main.dart'),
-              _field('Dart define file', _defines, hint: 'Leave empty to auto-search'),
-            ),
-            _pair(
-              _detected('Android package name', widget.env.androidPackageName, 'android/app Gradle files'),
-              _detected('iOS bundle identifier', widget.env.iosBundleId, 'the Xcode Runner target'),
-            ),
-            const FieldLabel('Dart defines (KEY=VALUE, one per line)'),
-            TextField(
-              controller: _values,
-              style: monoText,
-              minLines: 1,
-              maxLines: 4,
-              decoration: const InputDecoration(hintText: 'APP_ENV=staging'),
-            ),
-            const SizedBox(height: 12),
-            const FieldLabel('Default Play track'),
-            AppDropdown<String>(
-              value: _track,
-              items: [
-                for (final track in PlayTrack.selectable)
-                  DropdownMenuItem(value: track, child: Text(PlayTrack.label(track))),
-              ],
-              onChanged: (value) {
-                if (value != null) setState(() => _track = value);
-              },
-            ),
-            const SizedBox(height: 12),
-            _field(
-              'Keychain credential reference',
-              _keychainRef,
-              hint: EnvironmentProfile.defaultKeychainRef(widget.env.id),
-            ),
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 14),
-            const FieldLabel('Android keystore password'),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _keystore,
-                    obscureText: true,
-                    style: monoText,
-                    decoration: InputDecoration(
-                      hintText: hasKeystore ? '•••••••• (stored in Keychain)' : 'Store password in Keychain',
-                    ),
+          _pair(
+            _field('Target entry point (--target)', _target, hint: 'lib/main.dart'),
+            _field('Dart define file', _defines, hint: 'Leave empty to auto-search'),
+          ),
+          _pair(
+            _detected('Android package name', widget.env.androidPackageName, 'android/app Gradle files'),
+            _detected('iOS bundle identifier', widget.env.iosBundleId, 'the Xcode Runner target'),
+          ),
+          const FieldLabel('Dart defines (KEY=VALUE, one per line)'),
+          TextField(
+            controller: _values,
+            style: monoText,
+            minLines: 1,
+            maxLines: 4,
+            onChanged: (_) => setState(() => _valuesError = null),
+            decoration: InputDecoration(hintText: 'APP_ENV=staging', errorText: _valuesError),
+          ),
+          const SizedBox(height: 12),
+          const FieldLabel('Default Play track'),
+          AppDropdown<String>(
+            value: _track,
+            items: [
+              for (final track in PlayTrack.selectable)
+                DropdownMenuItem(value: track, child: Text(PlayTrack.label(track))),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _track = value);
+            },
+          ),
+          const SizedBox(height: 12),
+          _field(
+            'Keychain credential reference',
+            _keychainRef,
+            hint: EnvironmentProfile.defaultKeychainRef(widget.env.id),
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 14),
+          const FieldLabel('Android keystore password'),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _keystore,
+                  obscureText: true,
+                  style: monoText,
+                  decoration: InputDecoration(
+                    hintText: hasKeystore ? '•••••••• (stored in Keychain)' : 'Store password in Keychain',
                   ),
                 ),
-                const SizedBox(width: 10),
-                OutlinedButton.icon(
-                  onPressed: _saveKeystore,
-                  icon: const Icon(Icons.key, size: 15),
-                  label: const Text('Save to Keychain'),
-                ),
-              ],
-            ),
-            if (issues.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              for (final issue in issues)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        issue.blocking ? Icons.error_outline : Icons.info_outline,
-                        size: 14,
-                        color: issue.blocking ? Palette.danger : Palette.warning,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          issue.message,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: issue.blocking ? Palette.danger : Palette.warning,
-                          ),
+              ),
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                onPressed: _saveKeystore,
+                icon: const Icon(Icons.key, size: 15),
+                label: const Text('Save to Keychain'),
+              ),
+            ],
+          ),
+          if (issues.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            for (final issue in issues)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      issue.blocking ? Icons.error_outline : Icons.info_outline,
+                      size: 14,
+                      color: issue.blocking ? Palette.danger : Palette.warning,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        issue.message,
+                        style: TextStyle(
+                          fontSize: AppText.small,
+                          color: issue.blocking ? Palette.danger : Palette.warning,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-            ],
-            const SizedBox(height: 16),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: _saving ? null : _save,
+              ),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Text(
+                dirty ? 'Unsaved changes' : 'All changes saved',
+                style: TextStyle(fontSize: AppText.small, color: dirty ? Palette.warning : Palette.textMuted),
+              ),
+              const SizedBox(width: AppSpace.md),
+              FilledButton.icon(
+                onPressed: _saving || !dirty ? null : _save,
                 icon: const Icon(Icons.save_outlined, size: 16),
                 label: const Text('Save environment'),
               ),
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );

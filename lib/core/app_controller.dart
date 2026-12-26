@@ -1254,6 +1254,14 @@ class AppController extends ChangeNotifier {
     _notifyNow();
   }
 
+  /// Puts back a job removed with [deleteJob].
+  Future<String?> restoreJob(ScheduledJob job) async {
+    if (state.jobs.any((j) => j.id == job.id)) return null;
+    state.jobs.add(job);
+    await _save();
+    return _applyLaunchd(job);
+  }
+
   Future<void> syncScheduledJobs() async {
     for (final job in List<ScheduledJob>.from(state.jobs)) {
       try {

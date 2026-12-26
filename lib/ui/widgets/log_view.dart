@@ -113,7 +113,7 @@ class _LogViewState extends State<LogView> {
       return Center(
         child: Text(
           query.isEmpty ? widget.emptyText : 'No lines match "$query".',
-          style: const TextStyle(color: Palette.textMuted, fontSize: 12),
+          style: const TextStyle(color: Palette.textMuted, fontSize: AppText.small),
         ),
       );
     }
@@ -133,7 +133,7 @@ class _LogViewState extends State<LogView> {
                   line.text.isEmpty ? ' ' : line.text,
                   style: TextStyle(
                     fontFamily: Palette.monoFamily,
-                    fontSize: 11.5,
+                    fontSize: AppText.small,
                     height: 1.4,
                     color: _colorFor(line),
                   ),

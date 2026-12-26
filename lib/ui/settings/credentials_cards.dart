@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/form_widgets.dart';
+import '../widgets/notice.dart';
 
 /// SET-2: Google Play service account JSON stored in Keychain.
 class PlayCredentialsCard extends StatelessWidget {
@@ -99,15 +100,18 @@ class _ServiceAccountCardState extends State<_ServiceAccountCard> {
   final TextEditingController _json = TextEditingController();
   bool _busy = false;
 
+  /// The form shows only on request; a stored key needs no fields.
+  bool _editing = false;
+  String? _error;
+
   @override
   void dispose() {
     _json.dispose();
     super.dispose();
   }
 
-  void _snack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {bool error = false}) {
+    if (mounted) showNotice(context, message, error: error);
   }
 
   Future<void> _import() async {
@@ -118,20 +122,24 @@ class _ServiceAccountCardState extends State<_ServiceAccountCard> {
       if (mounted) setState(() {});
       await _save();
     } catch (error) {
-      _snack('Could not read file: $error');
+      if (mounted) setState(() => _error = 'Could not read file: $error');
     }
   }
 
   Future<void> _save() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final error = await widget.onSave(_json.text);
     if (!mounted) return;
     setState(() => _busy = false);
     if (error == null) {
       _json.clear();
+      setState(() => _editing = false);
       _snack(widget.savedMessage);
     } else {
-      _snack(error);
+      setState(() => _error = error);
     }
   }
 
@@ -145,8 +153,28 @@ class _ServiceAccountCardState extends State<_ServiceAccountCard> {
     );
     if (!ok) return;
     final error = await widget.onRemove();
-    _snack(error ?? widget.removedMessage);
+    _snack(error ?? widget.removedMessage, error: error != null);
   }
+
+  List<Widget> _headerActions(bool has) => [
+    const SizedBox(width: AppSpace.sm),
+    TextButton(
+      onPressed: _busy ? null : () => setState(() => _editing = !_editing),
+      child: Text(
+        _editing
+            ? 'Cancel'
+            : has
+            ? 'Replace'
+            : 'Add',
+      ),
+    ),
+    if (has)
+      TextButton(
+        style: TextButton.styleFrom(foregroundColor: Palette.danger),
+        onPressed: _busy ? null : _remove,
+        child: const Text('Remove'),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -164,7 +192,7 @@ class _ServiceAccountCardState extends State<_ServiceAccountCard> {
               Expanded(
                 child: Text(
                   widget.title,
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontSize: AppText.strong, fontWeight: FontWeight.w700),
                 ),
               ),
               StatusChip(
@@ -172,54 +200,62 @@ class _ServiceAccountCardState extends State<_ServiceAccountCard> {
                 color: has ? Palette.success : Palette.textMuted,
                 icon: has ? Icons.verified_outlined : Icons.key_off_outlined,
               ),
+              ..._headerActions(has),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            widget.description,
-            style: const TextStyle(fontSize: 12, color: Palette.textMuted, height: 1.45),
-          ),
-          const SizedBox(height: 12),
-          const FieldLabel('Service account JSON'),
-          TextField(
-            controller: _json,
-            minLines: 4,
-            maxLines: 8,
-            style: monoText,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(hintText: '{ "type": "service_account", ... }'),
-          ),
-          if (_json.text.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
+          if (_editing) ...[
+            const SizedBox(height: 6),
             Text(
-              problem ?? '✓ JSON looks like a valid service account key.',
-              style: TextStyle(fontSize: 12, color: problem == null ? Palette.success : Palette.danger),
+              widget.description,
+              style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            const FieldLabel('Service account JSON'),
+            TextField(
+              controller: _json,
+              minLines: 4,
+              maxLines: 8,
+              style: monoText,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(hintText: '{ "type": "service_account", ... }'),
+            ),
+            if (_json.text.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                problem ?? '✓ JSON looks like a valid service account key.',
+                style: TextStyle(
+                  fontSize: AppText.small,
+                  color: problem == null ? Palette.success : Palette.danger,
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: AppSpace.sm),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: const TextStyle(fontSize: AppText.small, color: Palette.danger),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy || _json.text.trim().isEmpty ? null : _save,
+                  icon: const Icon(Icons.key, size: 16),
+                  label: const Text('Save to Keychain'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _import,
+                  icon: const Icon(Icons.file_open_outlined, size: 16),
+                  label: const Text('Import file…'),
+                ),
+              ],
             ),
           ],
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: _busy || _json.text.trim().isEmpty ? null : _save,
-                icon: const Icon(Icons.key, size: 16),
-                label: const Text('Save to Keychain'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _import,
-                icon: const Icon(Icons.file_open_outlined, size: 16),
-                label: const Text('Import file…'),
-              ),
-              const Spacer(),
-              if (has)
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Palette.danger),
-                  onPressed: _busy ? null : _remove,
-                  icon: const Icon(Icons.delete_outline, size: 15),
-                  label: const Text('Remove'),
-                ),
-            ],
-          ),
         ],
       ),
     );
@@ -239,6 +275,10 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
   final TextEditingController _issuerId = TextEditingController();
   final TextEditingController _p8 = TextEditingController();
   bool _busy = false;
+
+  /// The form shows only on request; a stored key needs no fields.
+  bool _editing = false;
+  String? _error;
   String? _verdict;
   bool? _verdictOk;
 
@@ -250,9 +290,8 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
     super.dispose();
   }
 
-  void _snack(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message, {bool error = false}) {
+    if (mounted) showNotice(context, message, error: error);
   }
 
   Future<void> _pickP8() async {
@@ -269,7 +308,7 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
         }
       });
     } catch (error) {
-      _snack('Could not read file: $error');
+      if (mounted) setState(() => _error = 'Could not read file: $error');
     }
   }
 
@@ -303,11 +342,14 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
       p8Content: _p8.text,
     );
     if (problem != null) {
-      _snack(problem);
+      setState(() => _error = problem);
       return;
     }
     final controller = AppScope.read(context);
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     final error = await controller.saveAscKey(
       keyId: _keyId.text.trim(),
       issuerId: _issuerId.text.trim(),
@@ -323,9 +365,10 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
       _keyId.clear();
       _issuerId.clear();
       _p8.clear();
+      setState(() => _editing = false);
       _snack('App Store Connect API key stored in Keychain.');
     } else {
-      _snack(error);
+      setState(() => _error = error);
     }
   }
 
@@ -347,8 +390,28 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
         _verdictOk = null;
       });
     }
-    _snack(error ?? 'App Store Connect key removed from Keychain.');
+    _snack(error ?? 'App Store Connect key removed from Keychain.', error: error != null);
   }
+
+  List<Widget> _headerActions(bool has) => [
+    const SizedBox(width: AppSpace.sm),
+    TextButton(
+      onPressed: _busy ? null : () => setState(() => _editing = !_editing),
+      child: Text(
+        _editing
+            ? 'Cancel'
+            : has
+            ? 'Replace'
+            : 'Add',
+      ),
+    ),
+    if (has)
+      TextButton(
+        style: TextButton.styleFrom(foregroundColor: Palette.danger),
+        onPressed: _busy ? null : _remove,
+        child: const Text('Remove'),
+      ),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -366,7 +429,7 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
               const Expanded(
                 child: Text(
                   'App Store Connect API key',
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: AppText.strong, fontWeight: FontWeight.w700),
                 ),
               ),
               StatusChip(
@@ -374,103 +437,110 @@ class _AscCredentialsCardState extends State<AscCredentialsCard> {
                 color: has ? Palette.success : Palette.textMuted,
                 icon: has ? Icons.verified_outlined : Icons.key_off_outlined,
               ),
+              ..._headerActions(has),
             ],
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Used for TestFlight uploads (fastlane pilot or xcrun altool). Stored in the macOS Keychain as com.flautima.asc.<projectId>.',
-            style: TextStyle(fontSize: 12, color: Palette.textMuted, height: 1.45),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FieldLabel('Key ID'),
-                    TextField(
-                      controller: _keyId,
-                      style: monoText,
-                      decoration: const InputDecoration(hintText: 'ABC123DEFG'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const FieldLabel('Issuer ID'),
-                    TextField(
-                      controller: _issuerId,
-                      style: monoText,
-                      decoration: const InputDecoration(hintText: '57246542-96fe-1a63-e053-0824d011072a'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const FieldLabel('Private key (.p8) content'),
-          TextField(
-            controller: _p8,
-            minLines: 3,
-            maxLines: 6,
-            style: monoText,
-            decoration: const InputDecoration(hintText: '-----BEGIN PRIVATE KEY-----…'),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _verify,
-                icon: const Icon(Icons.verified_user_outlined, size: 16),
-                label: const Text('Verify with Apple'),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _verdict ?? 'Signs a token with the key and checks it against the App Store Connect API.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: _verdictOk == null
-                        ? Palette.textMuted
-                        : (_verdictOk! ? Palette.success : Palette.danger),
+          if (_editing) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Used for TestFlight uploads (fastlane pilot or xcrun altool). Stored in the macOS Keychain as com.flautima.asc.<projectId>.',
+              style: TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FieldLabel('Key ID'),
+                      TextField(
+                        controller: _keyId,
+                        style: monoText,
+                        decoration: const InputDecoration(hintText: 'ABC123DEFG'),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              FilledButton.icon(
-                onPressed: _busy ? null : _save,
-                icon: const Icon(Icons.key, size: 16),
-                label: const Text('Save to Keychain'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _pickP8,
-                icon: const Icon(Icons.file_open_outlined, size: 16),
-                label: const Text('Choose .p8 file…'),
-              ),
-              const Spacer(),
-              if (has)
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: Palette.danger),
-                  onPressed: _busy ? null : _remove,
-                  icon: const Icon(Icons.delete_outline, size: 15),
-                  label: const Text('Remove'),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const FieldLabel('Issuer ID'),
+                      TextField(
+                        controller: _issuerId,
+                        style: monoText,
+                        decoration: const InputDecoration(hintText: '57246542-96fe-1a63-e053-0824d011072a'),
+                      ),
+                    ],
+                  ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const FieldLabel('Private key (.p8) content'),
+            TextField(
+              controller: _p8,
+              minLines: 3,
+              maxLines: 6,
+              style: monoText,
+              decoration: const InputDecoration(hintText: '-----BEGIN PRIVATE KEY-----…'),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: AppSpace.sm),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: const TextStyle(fontSize: AppText.small, color: Palette.danger),
+                ),
+              ),
             ],
-          ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : _save,
+                  icon: const Icon(Icons.key, size: 16),
+                  label: const Text('Save to Keychain'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pickP8,
+                  icon: const Icon(Icons.file_open_outlined, size: 16),
+                  label: const Text('Choose .p8 file…'),
+                ),
+              ],
+            ),
+          ],
+          if (has || _editing) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _verify,
+                  icon: const Icon(Icons.verified_user_outlined, size: 16),
+                  label: const Text('Verify with Apple'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _verdict ?? 'Signs a token with the key and checks it against the App Store Connect API.',
+                    style: TextStyle(
+                      fontSize: AppText.small,
+                      height: 1.4,
+                      color: _verdictOk == null
+                          ? Palette.textMuted
+                          : (_verdictOk! ? Palette.success : Palette.danger),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

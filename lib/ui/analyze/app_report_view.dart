@@ -54,7 +54,7 @@ class _AppReportViewState extends State<AppReportView> {
                       'built ${relativeTime(report.modified)}',
                     ].join(' · '),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, color: Palette.textSecondary),
+                    style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary),
                   ),
                 ],
               ),
@@ -104,7 +104,7 @@ class _AppReportViewState extends State<AppReportView> {
       ];
 
   Widget _muted(String text) =>
-      Text(text, style: const TextStyle(fontSize: 12, color: Palette.textSecondary, height: 1.4));
+      Text(text, style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary, height: 1.4));
 
   // ----------------------------------------------------------------- overview
 
@@ -173,13 +173,13 @@ class _AppReportViewState extends State<AppReportView> {
               children: [
                 Text(
                   finding.title,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
                 ),
                 _muted(finding.detail),
                 if (finding.link != null)
                   SelectableText(
                     finding.link!,
-                    style: const TextStyle(fontSize: 11, color: Palette.textMuted),
+                    style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
                   ),
               ],
             ),
@@ -395,12 +395,12 @@ class _AppReportViewState extends State<AppReportView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(check.label, style: const TextStyle(fontSize: 12.5)),
+                Text(check.label, style: const TextStyle(fontSize: AppText.body)),
                 if (details.isNotEmpty) _muted(details),
               ],
             ),
           ),
-          Text(word, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          Text(word, style: TextStyle(fontSize: AppText.small, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
     );
@@ -533,7 +533,7 @@ class _SizeBar extends StatelessWidget {
               child: Text(
                 item.name,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: AppText.small),
               ),
             ),
             const SizedBox(width: 8),
@@ -546,7 +546,7 @@ class _SizeBar extends StatelessWidget {
                     height: 10,
                     decoration: const BoxDecoration(
                       color: Palette.accent,
-                      borderRadius: BorderRadius.horizontal(right: Radius.circular(4)),
+                      borderRadius: BorderRadius.horizontal(right: Radius.circular(AppRadius.xs)),
                     ),
                   ),
                 ),
@@ -558,7 +558,7 @@ class _SizeBar extends StatelessWidget {
               child: Text(
                 '${formatBytes(item.compressed)} · ${(share * 100).round()}%',
                 textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 11.5, color: Palette.textSecondary),
+                style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary),
               ),
             ),
           ],

@@ -13,6 +13,9 @@ class SettingKeys {
   static const String logPanelHeight = 'logPanelHeight';
 
   static String lastBuildOptions(String projectId) => 'lastBuildOptions.$projectId';
+
+  /// Where the dashboard last sent a build of this project.
+  static String destination(String projectId) => 'destination.$projectId';
   static String firebaseRelease(String projectId, String envId) =>
       'firebaseRelease.$projectId.$envId';
 }
@@ -69,7 +72,9 @@ class AppState {
     return AppState(
       tutorialSeen: json['tutorialSeen'] == true,
       onboardingComplete: json['onboardingComplete'] == true,
-      onboardingStep: asString(json['onboardingStep'], fallback: OnboardingStep.intro),
+      onboardingStep: OnboardingStep.current(
+        asString(json['onboardingStep'], fallback: OnboardingStep.intro),
+      ),
       projects: projects,
       activeProjectId: json['activeProjectId'] as String?,
       selectedEnvironment: stringMap(json['selectedEnvironment']),

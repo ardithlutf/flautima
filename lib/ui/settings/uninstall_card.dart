@@ -30,7 +30,7 @@ class UninstallCard extends StatelessWidget {
             Expanded(
               child: Text(
                 text,
-                style: const TextStyle(fontSize: 12, color: Palette.textSecondary, height: 1.45),
+                style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary, height: 1.45),
               ),
             ),
           ],
@@ -60,7 +60,7 @@ class UninstallCard extends StatelessWidget {
           const Text(
             'Removes Flautima and everything it stored on this Mac. This cannot be undone, '
             'and your Flutter projects are never touched.',
-            style: TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
+            style: TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
           ),
           const SizedBox(height: 12),
           bullet(
@@ -83,10 +83,7 @@ class UninstallCard extends StatelessWidget {
           Row(
             children: [
               FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Palette.danger,
-                  foregroundColor: const Color(0xFF2A0808),
-                ),
+                style: dangerButtonStyle,
                 onPressed: running ? null : () => showUninstallDialog(context),
                 icon: const Icon(Icons.delete_forever_outlined, size: 17),
                 label: const Text('Uninstall Flautima…'),
@@ -96,7 +93,7 @@ class UninstallCard extends StatelessWidget {
                 const Expanded(
                   child: Text(
                     'Cancel the running build or upload first.',
-                    style: TextStyle(fontSize: 11.5, color: Palette.warning),
+                    style: TextStyle(fontSize: AppText.small, color: Palette.warning),
                   ),
                 ),
               ],

@@ -115,7 +115,7 @@ class _VersionDialogState extends State<VersionDialog> {
 
   Widget _note(String text, Color color) => Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: Text(text, style: TextStyle(fontSize: 12, color: color, height: 1.4)),
+        child: Text(text, style: TextStyle(fontSize: AppText.small, color: color, height: 1.4)),
       );
 
   @override
@@ -154,7 +154,7 @@ class _VersionDialogState extends State<VersionDialog> {
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
               '${edit.file} · ${edit.name}: ${edit.from.isEmpty ? '(none)' : edit.from} → ${edit.to}',
-              style: monoText.copyWith(fontSize: 12),
+              style: monoText.copyWith(fontSize: AppText.small),
             ),
           ),
         if (problem != null) _note(problem, Palette.danger),

@@ -23,7 +23,7 @@ class GitGraphPanel extends StatelessWidget {
         row.graph,
         style: const TextStyle(
           fontFamily: Palette.monoFamily,
-          fontSize: 11.5,
+          fontSize: AppText.small,
           color: Palette.textMuted,
           height: 1.35,
         ),
@@ -38,7 +38,7 @@ class GitGraphPanel extends StatelessWidget {
             row.graph,
             style: const TextStyle(
               fontFamily: Palette.monoFamily,
-              fontSize: 12,
+              fontSize: AppText.small,
               color: Palette.accent,
               height: 1.35,
               fontWeight: FontWeight.w700,
@@ -49,14 +49,14 @@ class GitGraphPanel extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
               color: Palette.surfaceHigh,
-              borderRadius: BorderRadius.circular(5),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
               border: Border.all(color: Palette.border),
             ),
             child: Text(
               row.shortHash ?? '',
               style: const TextStyle(
                 fontFamily: Palette.monoFamily,
-                fontSize: 11,
+                fontSize: AppText.caption,
                 color: Palette.purple,
               ),
             ),
@@ -67,11 +67,11 @@ class GitGraphPanel extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(
                 color: _refColor(ref).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(5),
+                borderRadius: BorderRadius.circular(AppRadius.xs),
               ),
               child: Text(
                 ref,
-                style: TextStyle(fontSize: 10.5, color: _refColor(ref), fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: AppText.caption, color: _refColor(ref), fontWeight: FontWeight.w600),
               ),
             ),
             const SizedBox(width: 5),
@@ -80,21 +80,21 @@ class GitGraphPanel extends StatelessWidget {
             child: Text(
               row.subject ?? '',
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5),
+              style: const TextStyle(fontSize: AppText.body),
             ),
           ),
           const SizedBox(width: 12),
           Text(
             row.author ?? '',
-            style: const TextStyle(fontSize: 11.5, color: Palette.textSecondary),
+            style: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary),
           ),
           const SizedBox(width: 10),
           SizedBox(
-            width: 72,
+            width: 104,
             child: Text(
               row.relativeTime ?? '',
               textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+              style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
             ),
           ),
         ],
@@ -119,46 +119,19 @@ class GitGraphPanel extends StatelessWidget {
             children: [
               const Icon(Icons.account_tree_outlined, size: 17, color: Palette.textSecondary),
               const SizedBox(width: 8),
-              const Text('Git history', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+              const Text('Git history', style: TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w700)),
               const SizedBox(width: 12),
-              if (git == null || !git.isRepo)
-                const StatusChip(label: 'Not a git repository', color: Palette.textMuted, icon: Icons.call_split)
-              else ...[
-                if ((git.branch ?? '').isNotEmpty)
-                  StatusChip(label: git.branch!, color: Palette.purple, icon: Icons.call_split),
-                const SizedBox(width: 8),
-                if (git.dirtyCount > 0)
-                  StatusChip(
-                    label: '${git.dirtyCount} uncommitted',
-                    color: Palette.warning,
-                    icon: Icons.edit_outlined,
-                    tooltip: git.dirtyFiles.take(12).join('\n'),
-                  )
-                else
-                  const StatusChip(
-                    label: 'Clean tree',
-                    color: Palette.success,
-                    icon: Icons.check_circle_outline,
-                  ),
-                const SizedBox(width: 8),
-                if (git.hasRemote)
-                  StatusChip(
-                    label: 'origin',
-                    color: Palette.textSecondary,
-                    icon: Icons.cloud_outlined,
-                    tooltip: git.remoteUrl,
-                  )
-                else
-                  const StatusChip(
-                    label: 'No origin remote',
-                    color: Palette.warning,
-                    icon: Icons.cloud_off_outlined,
-                  ),
-              ],
+              if (git != null && git.hasRemote)
+                StatusChip(
+                  label: 'origin',
+                  color: Palette.textSecondary,
+                  icon: Icons.cloud_outlined,
+                  tooltip: git.remoteUrl,
+                ),
               const Spacer(),
               Text(
-                '$commits commits · limit ${controller.state.settingInt(SettingKeys.gitGraphLimit, fallback: 40)}',
-                style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+                '$commits commit${commits == 1 ? '' : 's'} · limit ${controller.state.settingInt(SettingKeys.gitGraphLimit, fallback: 40)}',
+                style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
               ),
             ],
           ),

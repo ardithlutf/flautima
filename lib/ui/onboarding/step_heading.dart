@@ -16,12 +16,12 @@ class StepHeading extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+          style: const TextStyle(fontSize: AppText.display, fontWeight: FontWeight.w800, letterSpacing: -0.3),
         ),
         const SizedBox(height: 8),
         Text(
           subtitle,
-          style: const TextStyle(fontSize: 13.5, color: Palette.textSecondary, height: 1.5),
+          style: const TextStyle(fontSize: AppText.strong, color: Palette.textSecondary, height: 1.5),
         ),
       ],
     );

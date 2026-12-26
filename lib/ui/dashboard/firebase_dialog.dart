@@ -120,7 +120,7 @@ class _FirebaseDialogState extends State<_FirebaseDialog> {
         Text(
           'Firebase app ${widget.appId}\n'
           'Signing in with ${widget.usesStoredKey ? 'the stored service account' : 'your Firebase CLI account'}',
-          style: const TextStyle(fontSize: 12, color: Palette.textMuted, height: 1.5),
+          style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.5),
         ),
         const SizedBox(height: 16),
         FieldLabel(isIos ? 'Signing' : 'File type'),
@@ -150,7 +150,7 @@ class _FirebaseDialogState extends State<_FirebaseDialog> {
               isIos
                   ? 'Ad hoc and development builds install only on devices registered to your Apple team.'
                   : 'AAB needs the Firebase project to be linked to Google Play.',
-              style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+              style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
             ),
           ),
         const SizedBox(height: 14),
@@ -160,10 +160,10 @@ class _FirebaseDialogState extends State<_FirebaseDialog> {
         if (noRecipients)
           const Text(
             'No groups or emails: the build is uploaded, but no one is notified.',
-            style: TextStyle(fontSize: 12, color: Palette.warning),
+            style: TextStyle(fontSize: AppText.small, color: Palette.warning),
           ),
         if (_error != null)
-          Text(_error!, style: const TextStyle(fontSize: 12, color: Palette.danger)),
+          Text(_error!, style: const TextStyle(fontSize: AppText.small, color: Palette.danger)),
         const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,

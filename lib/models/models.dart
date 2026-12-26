@@ -49,25 +49,26 @@ Map<String, int> intMap(Object? value) {
 class OnboardingStep {
   static const String intro = 'intro';
   static const String codebase = 'codebase';
-  static const String fvm = 'fvm';
-  static const String git = 'git';
   static const String preflight = 'preflight';
   static const String done = 'done';
 
-  static const List<String> ordered = [intro, codebase, fvm, git, preflight];
+  // Only found in state saved by older versions; see [current].
+  static const String fvm = 'fvm';
+  static const String git = 'git';
+
+  static const List<String> ordered = [intro, codebase, preflight];
+
+  /// Maps the former FVM and Git steps, now part of the check, in saved state.
+  static String current(String step) => step == fvm || step == git ? preflight : step;
 
   static String label(String step) {
     switch (step) {
       case intro:
-        return 'Intro';
+        return 'Welcome';
       case codebase:
-        return 'Codebase';
-      case fvm:
-        return 'FVM';
-      case git:
-        return 'Git';
+        return 'Project';
       case preflight:
-        return 'Connection Test';
+        return 'Check';
       default:
         return 'Done';
     }

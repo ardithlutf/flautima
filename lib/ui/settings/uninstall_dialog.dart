@@ -75,9 +75,9 @@ class _UninstallDialogState extends State<UninstallDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(title, style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 1),
-                  Text(detail, style: const TextStyle(fontSize: 11.5, color: Palette.textMuted, height: 1.4)),
+                  Text(detail, style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.4)),
                 ],
               ),
             ),
@@ -101,7 +101,7 @@ class _UninstallDialogState extends State<UninstallDialog> {
         const Text(
           'This removes everything Flautima stored on this Mac. It cannot be undone. '
           'Your Flutter projects and their files are never modified.',
-          style: TextStyle(fontSize: 13, color: Palette.textSecondary, height: 1.45),
+          style: TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
         ),
         const SizedBox(height: 18),
         item(
@@ -148,10 +148,7 @@ class _UninstallDialogState extends State<UninstallDialog> {
             ),
             const SizedBox(width: 10),
             FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Palette.danger,
-                foregroundColor: const Color(0xFF2A0808),
-              ),
+              style: dangerButtonStyle,
               onPressed: _start,
               child: const Text('Uninstall everything'),
             ),
@@ -184,7 +181,7 @@ class _UninstallDialogState extends State<UninstallDialog> {
         const SizedBox(height: 6),
         const Text(
           'Cleaning up LaunchAgents, Keychain records, state and logs.',
-          style: TextStyle(fontSize: 11.5, color: Palette.textMuted),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted),
         ),
       ],
     );
@@ -220,14 +217,14 @@ class _UninstallDialogState extends State<UninstallDialog> {
               ? 'Removed $removed item${removed == 1 ? '' : 's'}. Flautima is back to a fresh install — '
                   'your projects were not touched.'
               : 'Some items could not be removed — see the steps below. Everything else was cleaned up.',
-          style: const TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
+          style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
         ),
         const SizedBox(height: 16),
         for (final step in _steps) _StepRow(title: step.title, step: step),
         const SizedBox(height: 14),
         const Text(
           'You can quit Flautima now, or stay and start onboarding again from scratch.',
-          style: TextStyle(fontSize: 11.5, color: Palette.textMuted),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted),
         ),
         const SizedBox(height: 14),
         Row(
@@ -279,7 +276,7 @@ class _StepRow extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: AppText.body,
                     fontWeight: FontWeight.w600,
                     color: current == null ? Palette.textMuted : Palette.text,
                   ),
@@ -289,7 +286,7 @@ class _StepRow extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       current.detail,
-                      style: const TextStyle(fontSize: 11.5, color: Palette.textMuted, height: 1.4),
+                      style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.4),
                     ),
                   ),
               ],

@@ -101,7 +101,7 @@ class PreflightService {
         'git',
         'Git remote access',
         'No origin remote configured',
-        hint: 'Add one with `git remote add origin <url>` on the Git step.',
+        hint: 'Add one with `git remote add origin <url>` in the Git repository panel.',
       );
     }
     final outcome = await GitService.lsRemote(project.path);

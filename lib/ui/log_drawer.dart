@@ -13,14 +13,8 @@ import '../util/format.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/log_view.dart';
-
-Color _statusColor(String status) => switch (status) {
-      RunStatus.success => Palette.success,
-      RunStatus.failed => Palette.danger,
-      RunStatus.cancelled => Palette.warning,
-      RunStatus.queued => Palette.textMuted,
-      _ => Palette.accent,
-    };
+import 'widgets/notice.dart';
+import 'widgets/pressable.dart';
 
 /// AUT-5: live log panel with one tab per run, search, copy, cancel and
 /// artifacts. Drag its top edge to resize it.
@@ -83,22 +77,7 @@ class _LogDrawerState extends State<LogDrawer> {
   Future<void> _copyLog(ActiveRun run) async {
     await Clipboard.setData(ClipboardData(text: run.lines.map((line) => line.text).join('\n')));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Log copied to clipboard'),
-      behavior: SnackBarBehavior.floating,
-      duration: Duration(seconds: 2),
-    ));
-  }
-
-  Widget _iconButton(IconData icon, String tooltip, Color color, VoidCallback onTap) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Padding(padding: const EdgeInsets.all(7), child: Icon(icon, size: 17, color: color)),
-      ),
-    );
+    showNotice(context, 'Log copied to clipboard');
   }
 
   /// Short enough for several tabs to fit; the tooltip has the full title.
@@ -108,16 +87,15 @@ class _LogDrawerState extends State<LogDrawer> {
       RunKind.apk => 'APK',
       RunKind.androidUpload => 'Play',
       RunKind.iosUpload => 'TestFlight',
-      RunKind.firebaseUpload =>
-        run.variant == FirebaseRelease.ios ? 'Firebase iOS' : 'Firebase Android',
+      RunKind.firebaseUpload => run.variant == FirebaseRelease.ios ? 'Firebase iOS' : 'Firebase Android',
       RunKind.scheduledJob => 'Scheduled',
       _ => run.kind,
     };
     final state = run.isQueued
         ? 'queued'
         : run.isRunning || run.status == RunStatus.success
-            ? formatDuration(run.duration)
-            : run.status;
+        ? formatDuration(run.duration)
+        : run.status;
     return [
       if (showProject && run.projectName.isNotEmpty) run.projectName,
       kind,
@@ -131,26 +109,21 @@ class _LogDrawerState extends State<LogDrawer> {
     return Padding(
       key: selected ? _selectedTab : null,
       padding: const EdgeInsets.only(right: 4),
-      child: Tooltip(
-        message: '${run.title} — ${run.status}',
-        waitDuration: const Duration(milliseconds: 500),
-        child: InkWell(
-          onTap: () => controller.selectRun(run),
-          borderRadius: BorderRadius.circular(7),
-          child: Container(
-            height: 30,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: selected ? Palette.surface : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: selected ? Palette.border : Colors.transparent),
-            ),
-            child: Row(children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: _statusColor(run.status), shape: BoxShape.circle),
-              ),
+      child: Pressable(
+        tooltip: '${run.title} — ${run.status}',
+        selected: selected,
+        onTap: () => controller.selectRun(run),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: selected ? Palette.surface : Palette.none,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: selected ? Palette.borderStrong : Palette.none),
+          ),
+          child: Row(
+            children: [
+              Icon(runStatusIcon(run.status), size: 14, color: runStatusColor(run.status)),
               const SizedBox(width: 8),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 280),
@@ -158,74 +131,91 @@ class _LogDrawerState extends State<LogDrawer> {
                   _tabLabel(run, showProject: showProject),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: AppText.body,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected ? Palette.text : Palette.textSecondary,
                   ),
                 ),
               ),
-            ]),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _header(AppController controller, ActiveRun run) {
-    final tabs = [
-      ...controller.runs,
-      if (!controller.runs.contains(run)) run,
-    ];
+  Widget _header(AppController controller, ActiveRun run, double height, double maxHeight) {
+    final large = height > LogDrawer.defaultHeight;
+    final tabs = [...controller.runs, if (!controller.runs.contains(run)) run];
     final showProject = tabs.map((r) => r.projectName).where((n) => n.isNotEmpty).toSet().length > 1;
     return Container(
       height: LogDrawer._headerHeight,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       color: Palette.surfaceHigh,
-      child: Row(children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              for (final tab in tabs) _tab(controller, tab, showProject: showProject),
-            ]),
-          ),
-        ),
-        if (run.isPending)
-          _iconButton(
-              Icons.stop_circle_outlined,
-              run.isQueued ? 'Remove from the queue' : 'Cancel running process (SIGTERM → SIGKILL)',
-              Palette.danger,
-              () => controller.cancelRun(run)),
-        if (_expanded) ...[
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 160,
-            child: TextField(
-              controller: _search,
-              onChanged: (value) => setState(() => _query = value),
-              style: const TextStyle(fontSize: 12),
-              decoration: const InputDecoration(
-                hintText: 'Search log…',
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-              ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [for (final tab in tabs) _tab(controller, tab, showProject: showProject)]),
             ),
           ),
-          const SizedBox(width: 4),
-          _iconButton(Icons.copy_all_outlined, 'Copy log to clipboard', Palette.textSecondary,
-              () => _copyLog(run)),
-          if (run.logFile != null)
-            _iconButton(Icons.folder_open_outlined, 'Reveal log file in Finder', Palette.textSecondary,
-                () => controller.revealPath(run.logFile!.path)),
+          if (run.isPending)
+            IconAction(
+              icon: Icons.stop_circle_outlined,
+              tooltip: run.isQueued ? 'Remove from the queue' : 'Cancel this build',
+              color: Palette.danger,
+              onTap: () => controller.cancelRun(run),
+            ),
+          if (_expanded) ...[
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 160,
+              child: TextField(
+                controller: _search,
+                onChanged: (value) => setState(() => _query = value),
+                style: const TextStyle(fontSize: AppText.small),
+                decoration: const InputDecoration(
+                  hintText: 'Search log…',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            IconAction(
+              icon: Icons.copy_all_outlined,
+              tooltip: 'Copy log to clipboard',
+              onTap: () => _copyLog(run),
+            ),
+            if (run.logFile != null)
+              IconAction(
+                icon: Icons.folder_open_outlined,
+                tooltip: 'Reveal log file in Finder',
+                onTap: () => controller.revealPath(run.logFile!.path),
+              ),
+            // Resizing without dragging (WCAG 2.5.7).
+            IconAction(
+              icon: large ? Icons.close_fullscreen : Icons.open_in_full,
+              tooltip: large ? 'Smaller log' : 'Larger log',
+              onTap: () => controller.setSetting(
+                SettingKeys.logPanelHeight,
+                '${(large ? LogDrawer.defaultHeight : maxHeight).round()}',
+              ),
+            ),
+          ],
+          IconAction(
+            icon: _expanded ? Icons.expand_more : Icons.expand_less,
+            tooltip: _expanded ? 'Collapse log' : 'Expand log',
+            onTap: () => setState(() => _expanded = !_expanded),
+          ),
+          IconAction(
+            icon: Icons.close,
+            tooltip: controller.hasPendingRuns ? 'Hide log (builds continue)  ⌘L' : 'Close log',
+            onTap: controller.hasPendingRuns ? controller.toggleLogDrawer : controller.closeLogDrawer,
+          ),
         ],
-        _iconButton(
-            _expanded ? Icons.expand_more : Icons.expand_less,
-            _expanded ? 'Collapse log' : 'Expand log',
-            Palette.textSecondary,
-            () => setState(() => _expanded = !_expanded)),
-        if (!controller.hasPendingRuns)
-          _iconButton(Icons.close, 'Close log drawer', Palette.textSecondary, controller.closeLogDrawer),
-      ]),
+      ),
     );
   }
 
@@ -251,7 +241,10 @@ class _LogDrawerState extends State<LogDrawer> {
                     for (final artifact in run.artifacts)
                       ActionChip(
                         avatar: const Icon(Icons.inventory_2_outlined, size: 14, color: Palette.success),
-                        label: Text(artifact.split('/').last, style: const TextStyle(fontSize: 11.5)),
+                        label: Text(
+                          artifact.split('/').last,
+                          style: const TextStyle(fontSize: AppText.small),
+                        ),
                         backgroundColor: Palette.surfaceHigh,
                         side: const BorderSide(color: Palette.border),
                         onPressed: () => controller.revealPath(artifact),
@@ -273,8 +266,7 @@ class _LogDrawerState extends State<LogDrawer> {
         behavior: HitTestBehavior.opaque,
         onVerticalDragStart: (_) => setState(() => _dragHeight = height),
         onVerticalDragUpdate: (details) => setState(() {
-          _dragHeight = ((_dragHeight ?? height) - details.delta.dy)
-              .clamp(LogDrawer.minHeight, maxHeight);
+          _dragHeight = ((_dragHeight ?? height) - details.delta.dy).clamp(LogDrawer.minHeight, maxHeight);
         }),
         onVerticalDragEnd: (_) async {
           final dragged = _dragHeight;
@@ -295,7 +287,7 @@ class _LogDrawerState extends State<LogDrawer> {
             height: 3,
             decoration: BoxDecoration(
               color: Palette.textMuted.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(2),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
             ),
           ),
         ),
@@ -315,9 +307,13 @@ class _LogDrawerState extends State<LogDrawer> {
     _revealTab(run.id);
 
     final maxHeight = math.max(
-        LogDrawer.minHeight, MediaQuery.sizeOf(context).height - LogDrawer.pageReserve);
-    final saved = controller.state
-        .settingInt(SettingKeys.logPanelHeight, fallback: LogDrawer.defaultHeight.round());
+      LogDrawer.minHeight,
+      MediaQuery.sizeOf(context).height - LogDrawer.pageReserve,
+    );
+    final saved = controller.state.settingInt(
+      SettingKeys.logPanelHeight,
+      fallback: LogDrawer.defaultHeight.round(),
+    );
     // Clamped on every build, so a smaller window shrinks the panel.
     final height = (_dragHeight ?? saved.toDouble()).clamp(LogDrawer.minHeight, maxHeight);
 
@@ -327,42 +323,46 @@ class _LogDrawerState extends State<LogDrawer> {
         color: Palette.surface,
         border: Border(top: BorderSide(color: Palette.border)),
       ),
-      child: Column(children: [
-        if (_expanded) _handle(controller, height, maxHeight),
-        _header(controller, run),
-        if (_expanded)
-          Expanded(
-            child: Column(children: [
-              if (run.errorHeadline != null || run.artifacts.isNotEmpty)
-                Flexible(child: _details(controller, run)),
-              Expanded(
-                child: ListenableBuilder(
-                  listenable: run.log,
-                  builder: (context, _) => run.log.loading
-                      ? const Center(
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      : LogView(
-                          key: ValueKey(run.id),
-                          lines: run.lines,
-                          revision: run.log.revision,
-                          search: _query,
-                          autoScroll: run.isPending,
-                          emptyText: run.fromHistory
-                              ? 'This log file is empty.'
-                              : run.isQueued
+      child: Column(
+        children: [
+          if (_expanded) _handle(controller, height, maxHeight),
+          _header(controller, run, height, maxHeight),
+          if (_expanded)
+            Expanded(
+              child: Column(
+                children: [
+                  if (run.errorHeadline != null || run.artifacts.isNotEmpty)
+                    Flexible(child: _details(controller, run)),
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: run.log,
+                      builder: (context, _) => run.log.loading
+                          ? const Center(
+                              child: SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            )
+                          : LogView(
+                              key: ValueKey(run.id),
+                              lines: run.lines,
+                              revision: run.log.revision,
+                              search: _query,
+                              autoScroll: run.isPending,
+                              emptyText: run.fromHistory
+                                  ? 'This log file is empty.'
+                                  : run.isQueued
                                   ? 'Waiting for a free build slot…'
                                   : 'Waiting for output…',
-                        ),
-                ),
+                            ),
+                    ),
+                  ),
+                ],
               ),
-            ]),
-          ),
-      ]),
+            ),
+        ],
+      ),
     );
   }
 }
