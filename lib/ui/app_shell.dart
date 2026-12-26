@@ -15,6 +15,7 @@ import 'shell_nav.dart';
 import 'theme.dart';
 import 'widgets/key_bindings.dart';
 import 'widgets/pressable.dart';
+import 'widgets/project_avatar.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -339,6 +340,13 @@ class _ProjectSwitcher extends StatelessWidget {
                   color: candidate.id == project.id ? Palette.accent : Palette.textMuted,
                 ),
                 const SizedBox(width: 8),
+                ProjectAvatar(
+                  project: candidate,
+                  size: 18,
+                  radius: AppRadius.xs,
+                  fallback: const Icon(Icons.flutter_dash, size: 18, color: Palette.textMuted),
+                ),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     candidate.name,
@@ -373,7 +381,12 @@ class _ProjectSwitcher extends StatelessWidget {
         ),
         child: Row(
           children: [
-            const Icon(Icons.flutter_dash, size: 18, color: Palette.accent),
+            ProjectAvatar(
+              project: project,
+              size: 28,
+              radius: AppRadius.sm,
+              fallback: const Icon(Icons.flutter_dash, size: 18, color: Palette.accent),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(

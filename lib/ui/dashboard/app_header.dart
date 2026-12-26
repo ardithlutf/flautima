@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/notice.dart';
 import '../widgets/pressable.dart';
+import '../widgets/project_avatar.dart';
 import 'version_dialog.dart';
 
 /// DSH-1/DSH-6: project identity line with pubspec version, FVM and git badges.
@@ -62,14 +63,19 @@ class AppHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Palette.accent, Palette.accentDeep]),
-            borderRadius: BorderRadius.circular(AppRadius.lg),
+        ProjectAvatar(
+          project: project,
+          size: 46,
+          radius: AppRadius.lg,
+          fallback: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [Palette.accent, Palette.accentDeep]),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+            ),
+            child: const Icon(Icons.flutter_dash, size: 26, color: Palette.onAccent),
           ),
-          child: const Icon(Icons.flutter_dash, size: 26, color: Palette.onAccent),
         ),
         const SizedBox(width: 14),
         Expanded(

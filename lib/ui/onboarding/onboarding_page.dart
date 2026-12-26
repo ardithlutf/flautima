@@ -4,6 +4,7 @@ import '../../app.dart';
 import '../../models/models.dart';
 import '../theme.dart';
 import '../widgets/pressable.dart';
+import '../widgets/project_avatar.dart';
 import 'codebase_step.dart';
 import 'intro_step.dart';
 import 'preflight_step.dart';
@@ -107,7 +108,12 @@ class _StepRail extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
               child: Row(
                 children: [
-                  const Icon(Icons.flutter_dash, size: 15, color: Palette.accent),
+                  ProjectAvatar(
+                    project: project,
+                    size: 28,
+                    radius: AppRadius.sm,
+                    fallback: const Icon(Icons.flutter_dash, size: 15, color: Palette.accent),
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(

@@ -27,6 +27,7 @@ import '../services/native_bridge.dart';
 import '../services/notification_service.dart';
 import '../services/preflight_service.dart';
 import '../services/project_detector.dart';
+import '../services/project_icon.dart';
 import '../services/project_inspector.dart';
 import '../services/project_watcher.dart';
 import '../services/shell_env.dart';
@@ -143,6 +144,25 @@ class AppController extends ChangeNotifier {
       } catch (_) {}
     }
     return const BuildOptions();
+  }
+
+  // ------------------------------------------------------------------- icons
+
+  /// (project path, flavor) → image bytes; null when the project has no icon.
+  final Map<(String, String), Uint8List?> _icons = {};
+
+  /// The project's launcher icon, for its selected environment's flavor.
+  Uint8List? projectIcon(ProjectConfig project) {
+    final envId = state.environmentIdFor(project.id);
+    final env = project.environmentById(envId) ?? project.environments.firstOrNull;
+    final flavor = env?.flavor.trim() ?? '';
+    return _icons.putIfAbsent((project.path, flavor), () {
+      try {
+        return ProjectIcon.find(project.path, flavor: flavor)?.readAsBytesSync();
+      } on FileSystemException {
+        return null;
+      }
+    });
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -270,6 +290,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> selectProject(String projectId) async {
     state.selectProject(projectId);
+    _icons.clear(); // Only the active project is watched for changes.
     await _save();
     inspection = null;
     analysis.reset();
@@ -365,6 +386,7 @@ class AppController extends ChangeNotifier {
     _issues.clear();
     if (paths.any(ProjectWatcher.affectsAnalysis)) analysis.markSourcesStale();
     if (paths.any(ProjectWatcher.affectsFvm)) _fvmCache.remove(project.path);
+    if (paths.any(ProjectIcon.affects)) _icons.clear();
     if (paths.any(ProjectWatcher.affectsDetection)) await syncDetected();
     final current = inspection;
     if (current == null || current.projectPath != project.path) {
@@ -420,7 +442,10 @@ class AppController extends ChangeNotifier {
 
   /// [force] also asks FVM again.
   Future<void> refreshInspection({bool force = false}) async {
-    if (force) _fvmCache.remove(activeProject?.path);
+    if (force) {
+      _fvmCache.remove(activeProject?.path);
+      _icons.clear();
+    }
     _issues.clear();
     _watchActiveProject();
     await syncDetected();
