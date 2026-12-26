@@ -1,0 +1,13 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+// Flutter's macOS release/profile build verifies the engine framework with
+// `lipo -verify_arch <archs>` and passes Xcode's ARCHS value through.
+// Xcode 27's lipo rejects a multi-arch invocation ("-verify_arch requires
+// exactly one input file"), so a universal "arm64 x86_64" build fails in
+// flutter_tools' release_unpack_macos step before anything is compiled.
+// Release/Profile therefore build for the host architecture only (arm64 on
+// Apple Silicon, x86_64 on Intel). To force other architectures once your
+// Xcode/lipo combination accepts them again, override on the command line:
+//   FLUTTER_XCODE_ARCHS="arm64 x86_64" flutter build macos --release
+ARCHS = $(NATIVE_ARCH)
