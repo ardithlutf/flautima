@@ -71,6 +71,9 @@ class ActiveRun {
   /// Queued or running.
   bool get isPending => isQueued || isRunning;
 
+  /// Asked to stop, with its processes still shutting down.
+  bool get isCancelling => isRunning && (control?.cancelled ?? false);
+
   Duration get duration => (finishedAt ?? DateTime.now()).difference(startedAt);
 }
 
@@ -412,9 +415,9 @@ class RunController extends ChangeNotifier {
   }
 
   void cancelRun(ActiveRun run) {
-    if (!run.isPending) return;
+    if (!run.isPending || run.isCancelling) return;
     if (run.isRunning) {
-      appendLine(run, '⏹ Cancelling — SIGTERM sent (SIGKILL in 5s if still running)');
+      appendLine(run, '⏹ Cancelling — stopping the build…');
     }
     run.control?.cancel();
     notifyListeners();
@@ -487,6 +490,52 @@ class RunController extends ChangeNotifier {
       ..finishedAt = DateTime.now()
       ..fromHistory = true;
     await _showStoredLog(run, File(path));
+  }
+
+  /// Takes a finished run's tab off the log drawer; it stays in History.
+  void dismissRun(String runId) {
+    if (runs.any((run) => run.id == runId && run.isPending)) return;
+    runs.removeWhere((run) => run.id == runId);
+    if (activeRun?.id == runId) {
+      activeRun = runs.lastOrNull;
+      if (activeRun == null) logDrawerOpen = false;
+    }
+    notifyListeners();
+  }
+
+  /// Removes a finished run from History, with its log file. Built files stay.
+  /// Returns how to put both back, or null if there was nothing to delete.
+  /// Throws if the log file cannot be deleted, leaving the run in place.
+  Future<Future<void> Function()?> deleteRun(String runId) async {
+    if (runs.any((run) => run.id == runId && run.isPending)) return null;
+    final record = _state().history.where((r) => r.id == runId).firstOrNull;
+    if (record == null) return null;
+    final path = record.logPath;
+    final file = path == null ? null : File(path);
+    Uint8List? contents;
+    if (file != null && await file.exists()) {
+      contents = await file.readAsBytes();
+      await file.delete();
+    }
+    final index = _state().history.indexWhere((r) => r.id == runId);
+    if (index >= 0) _state().history.removeAt(index);
+    dismissRun(runId);
+    notifyListeners();
+    _onBuildsChanged();
+    await _save();
+
+    return () async {
+      if (file != null && contents != null) {
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(contents);
+      }
+      final history = _state().history;
+      if (history.any((r) => r.id == runId)) return;
+      history.insert(index.clamp(0, history.length), record);
+      notifyListeners();
+      _onBuildsChanged();
+      await _save();
+    };
   }
 
   /// Closes the drawer and its finished runs; unavailable while any is pending.
