@@ -109,7 +109,7 @@ class _Waiter {
   final bool Function() oneOnBattery;
 
   /// Why the project cannot be copied; null when it can.
-  final String? blocker;
+  final Future<String?> blocker;
   final DateTime? deadline;
   final void Function(String message)? onMessage;
   final Completer<_Grant> granted = Completer<_Grant>();
@@ -160,14 +160,15 @@ class BuildScheduler {
     void Function(String message)? onMessage,
     Duration? maxWait,
   }) async {
-    final blocker = await BuildWorkspace.copyBlocker(project.path);
     if (control?.cancelled ?? false) throw BuildCancelled();
+    // Nothing may be awaited before joining the queue, or a later call that
+    // is quicker would get ahead.
     final waiter = _Waiter(
       project: project,
       owner: owner,
       limit: limit,
       oneOnBattery: oneOnBattery ?? () => false,
-      blocker: blocker,
+      blocker: BuildWorkspace.copyBlocker(project.path),
       deadline: maxWait == null ? null : DateTime.now().add(maxWait),
       onMessage: onMessage,
     );
@@ -234,13 +235,15 @@ class BuildScheduler {
         for (final waiter in List.of(_queue)) {
           if (!_queue.contains(waiter)) continue;
           try {
+            final blocker = await waiter.blocker;
+            if (!_queue.contains(waiter)) continue;
             // Once the slots are full, no later waiter may slip ahead.
             if (full == null) {
               final (slot, reason) = await _takeSlot(waiter);
               if (slot == null) {
                 full = reason;
               } else {
-                final grant = await _takePlace(waiter, slot);
+                final grant = await _takePlace(waiter, slot, blocker);
                 if (grant != null) {
                   if (_queue.remove(waiter)) {
                     waiter.granted.complete(grant);
@@ -254,9 +257,9 @@ class BuildScheduler {
               }
             }
             waiter.tell(full ??
-                (waiter.blocker == null
+                (blocker == null
                     ? 'Waiting for the project folder to be free…'
-                    : 'Waiting for the project folder: it cannot be copied because ${waiter.blocker}.'));
+                    : 'Waiting for the project folder: it cannot be copied because $blocker.'));
             final deadline = waiter.deadline;
             if (deadline != null && !DateTime.now().isBefore(deadline)) {
               _drop(waiter, ProjectLockException('Another build was still running when the wait ran out.'));
@@ -303,11 +306,11 @@ class BuildScheduler {
     }
   }
 
-  Future<_Grant?> _takePlace(_Waiter waiter, ProjectLock slot) async {
+  Future<_Grant?> _takePlace(_Waiter waiter, ProjectLock slot, String? blocker) async {
     final id = waiter.project.id;
     final inPlace = await ProjectLock.tryAcquire(id, owner: waiter.owner, locksDir: locksDir);
     if (inPlace != null) return _Grant(slot, inPlace, null);
-    if (waiter.blocker != null) return null;
+    if (blocker != null) return null;
     for (var i = 0; i < maxSlots; i++) {
       final lock = await ProjectLock.tryAcquire(
         BuildWorkspace.lockName(id, i),

@@ -72,6 +72,24 @@ void main() {
     expect(order, ['a', 'b', 'c']);
   });
 
+  test('the queue follows the order of asking, not of reading pubspecs', () async {
+    final s = scheduler();
+    final order = <String>[];
+    // Takes far longer to read than the one asked for after it.
+    final filler = '# filler\n' * 1000000;
+    final slow = project('slow', pubspec: filler);
+    File('${slow.path}/pubspec_overrides.yaml').writeAsStringSync(filler);
+    final a = ask(s, slow, order, limit: 1);
+    final b = ask(s, project('quick'), order, limit: 1);
+
+    await Future.any([a, b]);
+    expect(order, ['slow']);
+
+    await (await a).release();
+    await (await b).release();
+    expect(order, ['slow', 'quick']);
+  });
+
   test('a second build of a project gets its own copy', () async {
     final s = scheduler();
     final p = project('a');

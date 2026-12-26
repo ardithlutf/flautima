@@ -37,6 +37,7 @@ import '../services/state_store.dart';
 import '../services/uninstall_service.dart';
 import '../services/version_service.dart';
 import '../util/format.dart';
+import '../util/mutex.dart';
 import 'analysis_controller.dart';
 import 'app_paths.dart';
 import 'log_buffer.dart';
@@ -880,6 +881,10 @@ class AppController extends ChangeNotifier {
 
   bool get oneBuildOnBattery => state.settingBool(SettingKeys.oneBuildOnBattery, fallback: true);
 
+  /// Run logs are made one at a time, so runs reach the build queue in the
+  /// order they were started.
+  final Mutex _logOrder = Mutex();
+
   Future<void> _launchRun({
     required ProjectConfig project,
     required EnvironmentProfile env,
@@ -896,7 +901,7 @@ class AppController extends ChangeNotifier {
     _notifyNow();
     final LogSession session;
     try {
-      session = await LogService.createBuildLog(run.id);
+      session = await _logOrder.run(() => LogService.createBuildLog(run.id));
     } catch (error) {
       _finishRun(run, null);
       run.errorHeadline = 'Could not create the log file';
