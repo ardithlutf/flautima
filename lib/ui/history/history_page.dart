@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/form_widgets.dart';
 import '../widgets/page_scaffold.dart';
 import '../widgets/segment_bar.dart';
+import 'delete_run.dart';
 import 'record_row.dart';
 
 /// AUT-5: persisted build history with search, filters, logs and artifacts.
@@ -97,7 +98,10 @@ class _HistoryPageState extends State<HistoryPage> {
                           message: 'Try another search or filter.',
                           action: OutlinedButton(onPressed: _clear, child: const Text('Clear filters')),
                         )
-                      : _list(shown, project!),
+                      : _list(shown, project!, {
+                          for (final run in controller.runController.runs)
+                            if (run.isPending) run.id,
+                        }),
                 ),
               ],
             ),
@@ -152,11 +156,12 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  Widget _list(List<BuildRecord> records, ProjectConfig project) {
+  Widget _list(List<BuildRecord> records, ProjectConfig project, Set<String> pending) {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
       itemCount: records.length,
-      itemBuilder: (context, index) {
+      // The builder's own context goes away with its row; the dialog needs the page's.
+      itemBuilder: (_, index) {
         final record = records[index];
         final day = _day(record.startedAtLocal);
         final first = index == 0 || _day(records[index - 1].startedAtLocal) != day;
@@ -180,6 +185,9 @@ class _HistoryPageState extends State<HistoryPage> {
                   record: record,
                   project: project,
                   status: RunStatusChip(status: record.status),
+                  onDelete: pending.contains(record.id)
+                      ? null
+                      : () => confirmDeleteRun(context, runId: record.id, title: record.title),
                 ),
               ),
             ),

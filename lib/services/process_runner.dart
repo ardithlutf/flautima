@@ -119,59 +119,76 @@ class ProcessRunner {
     var timedOut = false;
     var finished = false;
     Timer? hardKill;
+    Timer? giveUp;
     Timer? timeoutTimer;
+    final tree = <int>{};
+    final abandoned = Completer<void>();
 
     Future<void> killTree({required bool force}) async {
       final signal = force ? ProcessSignal.sigkill : ProcessSignal.sigterm;
+      // fvm / gradle spawn descendants. They are listed before anything dies,
+      // because an orphan can no longer be traced to this process.
+      tree.addAll(await _descendants({process.pid, ...tree}));
       try {
         process.kill(signal);
+        for (final pid in tree) {
+          Process.killPid(pid, signal);
+        }
       } catch (_) {}
-      // fvm / gradle spawn descendants; take them down too.
-      try {
-        await Process.run('/usr/bin/pkill', [force ? '-KILL' : '-TERM', '-P', '${process.pid}']);
-      } catch (_) {}
+    }
+
+    void stop(Duration grace) {
+      unawaited(killTree(force: false));
+      hardKill = Timer(grace, () async {
+        if (finished) return;
+        await killTree(force: true);
+        // Something out of reach may still hold the output pipes open.
+        if (!finished) giveUp = Timer(const Duration(seconds: 1), abandoned.complete);
+      });
     }
 
     void cancel() {
       if (finished || cancelled) return;
       cancelled = true;
-      unawaited(killTree(force: false));
-      hardKill = Timer(const Duration(seconds: 5), () {
-        if (!finished) unawaited(killTree(force: true));
-      });
+      stop(const Duration(seconds: 5));
     }
 
     if (timeout != null) {
       timeoutTimer = Timer(timeout, () {
         if (finished || cancelled) return;
         timedOut = true;
-        unawaited(killTree(force: false));
-        hardKill = Timer(const Duration(seconds: 3), () {
-          if (!finished) unawaited(killTree(force: true));
-        });
+        stop(const Duration(seconds: 3));
       });
     }
 
-    final stdoutDone = process.stdout
+    final stdoutLines = process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
       outBuffer.add(line);
       onLine?.call(LogLine(line, stream: 'stdout'));
-    }, onError: (_) {}).asFuture<void>();
+    }, onError: (_) {});
+    final stdoutDone = stdoutLines.asFuture<void>();
 
-    final stderrDone = process.stderr
+    final stderrLines = process.stderr
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
       errBuffer.add(line);
       onLine?.call(LogLine(line, stream: 'stderr'));
-    }, onError: (_) {}).asFuture<void>();
+    }, onError: (_) {});
+    final stderrDone = stderrLines.asFuture<void>();
 
     final outcome = () async {
       final exitCode = await process.exitCode;
-      await Future.wait<void>([stdoutDone.catchError((_) {}), stderrDone.catchError((_) {})]);
+      await Future.any<void>([
+        Future.wait<void>([stdoutDone.catchError((_) {}), stderrDone.catchError((_) {})]),
+        abandoned.future,
+      ]);
       finished = true;
+      unawaited(stdoutLines.cancel());
+      unawaited(stderrLines.cancel());
+      giveUp?.cancel();
       stopwatch.stop();
       timeoutTimer?.cancel();
       hardKill?.cancel();
@@ -205,6 +222,37 @@ class ProcessRunner {
       timeout: timeout,
     );
     return handle.outcome;
+  }
+
+  /// Build daemons that later and parallel builds reuse. They drop a build by
+  /// themselves once its client is gone.
+  static final RegExp _sharedDaemon = RegExp(r'\b(GradleDaemon|KotlinCompileDaemon)\b');
+
+  static final RegExp _psLine = RegExp(r'^\s*(\d+)\s+(\d+)\s+(.*)$');
+
+  /// Every process below [roots], however deep, leaving out shared daemons.
+  static Future<Set<int>> _descendants(Set<int> roots) async {
+    final children = <int, List<int>>{};
+    try {
+      final result = await Process.run(
+        '/bin/ps',
+        ['-A', '-ww', '-o', 'pid=,ppid=,command='],
+        stdoutEncoding: latin1,
+      );
+      for (final line in LineSplitter.split(result.stdout as String)) {
+        final match = _psLine.firstMatch(line);
+        if (match == null || _sharedDaemon.hasMatch(match[3]!)) continue;
+        children.putIfAbsent(int.parse(match[2]!), () => []).add(int.parse(match[1]!));
+      }
+    } catch (_) {}
+    final found = <int>{};
+    final queue = [...roots];
+    while (queue.isNotEmpty) {
+      for (final child in children[queue.removeLast()] ?? const <int>[]) {
+        if (found.add(child)) queue.add(child);
+      }
+    }
+    return found;
   }
 
   static String? _resolveExecutable(String executable, Map<String, String> env) {

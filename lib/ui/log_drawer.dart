@@ -10,6 +10,7 @@ import '../models/app_state.dart';
 import '../models/build_record.dart';
 import '../models/firebase_release.dart';
 import '../util/format.dart';
+import 'history/delete_run.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'widgets/log_view.dart';
@@ -93,6 +94,8 @@ class _LogDrawerState extends State<LogDrawer> {
     };
     final state = run.isQueued
         ? 'queued'
+        : run.isCancelling
+        ? 'cancelling'
         : run.isRunning || run.status == RunStatus.success
         ? formatDuration(run.duration)
         : run.status;
@@ -163,9 +166,11 @@ class _LogDrawerState extends State<LogDrawer> {
           if (run.isPending)
             IconAction(
               icon: Icons.stop_circle_outlined,
-              tooltip: run.isQueued ? 'Remove from the queue' : 'Cancel this build',
+              tooltip: run.isQueued
+                  ? 'Remove from the queue'
+                  : (run.isCancelling ? 'Cancelling…' : 'Cancel this build'),
               color: Palette.danger,
-              onTap: () => controller.cancelRun(run),
+              onTap: run.isCancelling ? null : () => controller.cancelRun(run),
             ),
           if (_expanded) ...[
             const SizedBox(width: 8),
@@ -188,6 +193,18 @@ class _LogDrawerState extends State<LogDrawer> {
               tooltip: 'Copy log to clipboard',
               onTap: () => _copyLog(run),
             ),
+            if (!run.isPending)
+              IconAction(
+                icon: Icons.tab_unselected,
+                tooltip: 'Clear this tab (kept in History)',
+                onTap: () => controller.dismissRun(run.id),
+              ),
+            if (!run.isPending && controller.state.history.any((r) => r.id == run.id))
+              IconAction(
+                icon: Icons.delete_outline,
+                tooltip: 'Delete this log',
+                onTap: () => confirmDeleteRun(context, runId: run.id, title: run.title),
+              ),
             if (run.logFile != null)
               IconAction(
                 icon: Icons.folder_open_outlined,

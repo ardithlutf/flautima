@@ -18,7 +18,7 @@ IconData runKindIcon(String kind) => switch (kind) {
 
 /// One past run; clicking it opens its log.
 class RecordRow extends StatelessWidget {
-  const RecordRow({super.key, required this.record, required this.project, required this.status, this.relative = false});
+  const RecordRow({super.key, required this.record, required this.project, required this.status, this.relative = false, this.onDelete});
 
   final BuildRecord record;
   final ProjectConfig project;
@@ -28,6 +28,9 @@ class RecordRow extends StatelessWidget {
 
   /// Says how long ago it ran, for lists without day headings.
   final bool relative;
+
+  /// Adds a delete button.
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +96,8 @@ class RecordRow extends StatelessWidget {
                   onTap: () => controller.revealPath(record.artifacts.first),
                 ),
         ),
+        if (onDelete != null)
+          IconAction(icon: Icons.delete_outline, tooltip: 'Delete this log', onTap: onDelete),
       ],
     );
   }

@@ -93,8 +93,8 @@ class StatusStrip extends StatelessWidget {
           : ElapsedText(() => 'Running for ${formatDuration(run.duration)}', style: style),
       [
         OutlinedButton(
-          onPressed: () => controller.cancelRun(run),
-          child: Text(run.isQueued ? 'Remove' : 'Cancel'),
+          onPressed: run.isCancelling ? null : () => controller.cancelRun(run),
+          child: Text(run.isQueued ? 'Remove' : (run.isCancelling ? 'Cancelling…' : 'Cancel')),
         ),
         OutlinedButton(onPressed: () => controller.selectRun(run), child: const Text('View log')),
       ],

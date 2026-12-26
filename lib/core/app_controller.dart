@@ -838,6 +838,8 @@ class AppController extends ChangeNotifier {
   // ------------------------------------------------------------- log drawer
 
   void cancelRun(ActiveRun run) => runController.cancelRun(run);
+  void dismissRun(String runId) => runController.dismissRun(runId);
+  Future<Future<void> Function()?> deleteRun(String runId) => runController.deleteRun(runId);
   void selectRun(ActiveRun run) => runController.selectRun(run);
   Future<void> openHistoryRecord(BuildRecord record) => runController.openHistoryRecord(record);
   void toggleLogDrawer() => runController.toggleLogDrawer();

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -266,7 +268,8 @@ class _JobCardState extends State<_JobCard> {
                 icon: const Icon(Icons.edit_outlined, size: 16),
                 label: const Text('Edit'),
               ),
-              if (job.lastLogPath != null) ...[
+              // The log may have been deleted from History.
+              if (job.lastLogPath != null && File(job.lastLogPath!).existsSync()) ...[
                 const SizedBox(width: AppSpace.sm),
                 OutlinedButton.icon(
                   onPressed: () => controller.openLogFile(
