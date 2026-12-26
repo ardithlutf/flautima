@@ -331,7 +331,8 @@ lib/
   main.dart                GUI entry + headless (--flautima-job) branch
   core/
     analysis_controller.dart  state of the Analyze page
-    app_controller.dart    ChangeNotifier: state, onboarding, builds, scheduler
+    app_controller.dart    ChangeNotifier: state, onboarding, projects, scheduled jobs
+    run_controller.dart    build runs and the log drawer
     app_paths.dart         single source of truth for filesystem locations
     headless_runner.dart   launchd entry point
     log_buffer.dart        one run's output, redrawn without rebuilding the app
