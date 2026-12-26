@@ -35,6 +35,21 @@ class Artifacts {
   static Future<List<String>> ipa(String projectPath, {required DateTime since}) =>
       _scan(AppPaths.join(projectPath, 'build/ios/ipa'), '.ipa', since);
 
+  /// Every build left in the project, whenever it was made.
+  static Future<List<String>> all(String projectPath) async {
+    final since = DateTime.fromMillisecondsSinceEpoch(0);
+    var apks = await apk(projectPath, since: since);
+    // Gradle run directly writes only here; a Flutter build writes both.
+    if (apks.isEmpty) {
+      apks = await _scan(AppPaths.join(projectPath, 'build/app/outputs/apk'), '.apk', since);
+    }
+    return [
+      ...apks,
+      ...await _scan(AppPaths.join(projectPath, 'build/app/outputs/bundle'), '.aab', since),
+      ...await ipa(projectPath, since: since),
+    ];
+  }
+
   static Future<List<String>> _scan(String dirPath, String suffix, DateTime since) async {
     final dir = Directory(dirPath);
     if (!await dir.exists()) return [];
@@ -71,6 +86,14 @@ class CommandBuilder {
     }
     return CommandSpec(executable: 'flutter', arguments: flutterArgs, workingDirectory: projectPath);
   }
+
+  /// `pub outdated` with every package listed, for the Analyze page.
+  static CommandSpec pubOutdated({required ProjectConfig project, required bool fvmAvailable}) =>
+      _flutter(
+        useFvm: useFvmFor(project, fvmAvailable: fvmAvailable),
+        flutterArgs: const ['pub', 'outdated', '--json', '--show-all'],
+        projectPath: project.path,
+      );
 
   static List<String> _sharedFlags(EnvironmentProfile env, BuildOptions options) {
     final flags = <String>[];

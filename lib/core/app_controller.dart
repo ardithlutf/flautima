@@ -37,6 +37,7 @@ import '../services/state_store.dart';
 import '../services/uninstall_service.dart';
 import '../services/version_service.dart';
 import '../util/format.dart';
+import 'analysis_controller.dart';
 import 'app_paths.dart';
 import 'log_buffer.dart';
 
@@ -109,7 +110,9 @@ class AppController extends ChangeNotifier {
     KeepAwake? keepAwake,
     Future<FvmInfo> Function(String projectPath)? inspectFvm,
     Future<void> Function(String title, String body)? notifier,
-  })  : store = store ?? StateStore(),
+    AnalysisController? analysis,
+  })  : analysis = analysis ?? AnalysisController(),
+        store = store ?? StateStore(),
         scheduler = scheduler ?? BuildScheduler(),
         keepAwake = keepAwake ?? KeepAwake.shared,
         _inspectFvm = inspectFvm ?? ProjectInspector.inspectFvm,
@@ -118,6 +121,9 @@ class AppController extends ChangeNotifier {
     preflight = PreflightService(credentials: credentials);
     this.buildService = buildService ?? BuildService(credentials: credentials);
   }
+
+  /// The Analyze page's state; it notifies on its own.
+  final AnalysisController analysis;
 
   final BuildScheduler scheduler;
   final KeepAwake keepAwake;
@@ -324,6 +330,7 @@ class AppController extends ChangeNotifier {
     state.selectProject(projectId);
     await _save();
     inspection = null;
+    analysis.reset();
     _notifyNow();
     await refreshCredentialPresence();
     await refreshInspection();
@@ -414,6 +421,7 @@ class AppController extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     _issues.clear();
+    if (paths.any(ProjectWatcher.affectsAnalysis)) analysis.markSourcesStale();
     if (paths.any(ProjectWatcher.affectsFvm)) _fvmCache.remove(project.path);
     if (paths.any(ProjectWatcher.affectsDetection)) await syncDetected();
     final current = inspection;
@@ -447,6 +455,7 @@ class AppController extends ChangeNotifier {
     for (final run in runs) {
       run.log.cancel();
     }
+    analysis.dispose();
     super.dispose();
   }
 
@@ -949,6 +958,7 @@ class AppController extends ChangeNotifier {
     }
     if (recorded) {
       await _recordRunFinish(run);
+      analysis.markBuildsStale();
       await _notifyRunFinished(run);
       if (activeProject?.id == project.id) await refreshInspection();
     } else {
@@ -1345,6 +1355,7 @@ class AppController extends ChangeNotifier {
       }
       _finishRun(run, outcome);
       _notifyNow();
+      analysis.markBuildsStale();
       if (activeProject?.id == project.id) await refreshInspection();
     } catch (error) {
       _appendLine(run, '✗ Unexpected error: $error');
@@ -1361,13 +1372,18 @@ class AppController extends ChangeNotifier {
     if (Platform.isMacOS) await NativeBridge.revealInFinder(path);
   }
 
-  Future<String?> openProjectInIde() async {
+  /// Opens the project, and [file] inside it when given.
+  Future<String?> openProjectInIde({String? file}) async {
     final project = activeProject;
     if (project == null) return 'No active project.';
     final command = ideCommand;
     try {
       final resolved = await ShellEnvironment.findExecutable(command) ?? command;
-      await Process.start(resolved, [project.path], mode: ProcessStartMode.detached);
+      await Process.start(
+        resolved,
+        [project.path, ?file],
+        mode: ProcessStartMode.detached,
+      );
       return null;
     } catch (error) {
       return 'Could not launch "$command" — set a valid IDE command in Settings. ($error)';
@@ -1424,6 +1440,7 @@ class AppController extends ChangeNotifier {
       onStep: onStep,
     );
     _stopWatching();
+    analysis.reset();
     state = AppState();
     inspection = null;
     detection = null;

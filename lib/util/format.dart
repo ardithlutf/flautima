@@ -44,3 +44,27 @@ String formatClock(DateTime time) {
   String p(int v) => v.toString().padLeft(2, '0');
   return '${p(time.hour)}:${p(time.minute)}:${p(time.second)}';
 }
+
+/// `1536` → `1.5 KB`. Uses 1024 steps, like Android's APK Analyzer.
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  const units = ['KB', 'MB', 'GB'];
+  var value = bytes / 1024;
+  var unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return '${value.toStringAsFixed(value < 100 ? 1 : 0)} ${units[unit]}';
+}
+
+/// `78167` → `78,167`.
+String formatCount(int value) {
+  final digits = value.abs().toString();
+  final buffer = StringBuffer(value < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
+}

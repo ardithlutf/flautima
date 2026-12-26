@@ -73,6 +73,39 @@ Progress is persisted in `state.json` (`onboardingStep`), so quitting mid-wizard
 resumes exactly where you left off. Adding another project later reuses the same
 wizard with a Cancel button.
 
+## Analyze
+
+The **Analyze** page reads the active project; it changes nothing in it. Apart
+from the update check, nothing leaves the Mac, and no Android SDK, Java or Xcode
+is needed.
+
+- **Structure** – the folders and Dart files with line counts, what each file
+  imports and what imports it, circular imports (groups of files that reach each
+  other) and `lib/` files that nothing imports. Entry points, environment targets,
+  generated files and local packages' public libraries are never called unused.
+  Treat the list as a lead: code generators can use a file without importing it.
+- **Packages** – direct, dev and transitive dependencies from `pubspec.yaml`,
+  `pubspec.lock` and `.dart_tool/`: locked version, source, plugin platforms,
+  what pulls each one in and which files import it. It flags packages imported
+  but not declared, declared ones with no import, and dev dependencies used in
+  `lib/`. **Check for updates** runs `flutter pub outdated`, which sends the
+  project's package names to pub.dev, and adds newer versions, discontinued and
+  retracted releases and security advisories.
+- **App builds** – the APKs, app bundles and IPAs under `build/` and in Build
+  History:
+  - size by category, the largest files and an estimated download per CPU type
+    (an estimate: Play and App Thinning split builds further);
+  - permissions, security settings and exported components, or iOS purpose texts
+    and App Transport Security;
+  - the signing certificate and provisioning profile. They are read, not
+    verified;
+  - store readiness: target API level, 64-bit code, 16 KB page size, release
+    signing and expiry dates.
+
+The store rules and their sources are in
+`lib/services/analysis/store_rules.dart`. Stores change them, so check the file
+when a result looks out of date.
+
 ## Where Flautima keeps things
 
 | What | Location |
@@ -287,13 +320,16 @@ lib/
   app.dart                 FlautimaApp / AppScope wiring
   main.dart                GUI entry + headless (--flautima-job) branch
   core/
+    analysis_controller.dart  state of the Analyze page
     app_controller.dart    ChangeNotifier: state, onboarding, builds, scheduler
     app_paths.dart         single source of truth for filesystem locations
     headless_runner.dart   launchd entry point
     log_buffer.dart        one run's output, redrawn without rebuilding the app
   models/                  AppState, ProjectConfig, EnvironmentProfile,
                            BuildOptions, BuildRecord, ScheduledJob, Preflight
+    analysis/              what the analyzers report
   services/
+    analysis/              code, package and APK/AAB/IPA analyzers, store rules
     build_scheduler.dart   parallel build limit and queue
     build_service.dart     APK / AAB+Play / IPA+TestFlight / Firebase pipelines
     build_workspace.dart   temporary project copies for parallel builds
@@ -317,7 +353,7 @@ lib/
     uninstall_service.dart full uninstall: LaunchAgents, Keychain, state,
                            logs, caches/prefs, optional app-bundle trash
   ui/                      theme, shell, log drawer, dashboard, onboarding,
-                           scheduler, history, settings widgets
+                           scheduler, history, analyze, settings widgets
     settings/uninstall_card.dart    Settings danger-zone card
     settings/uninstall_dialog.dart  confirm → per-step progress → result
 macos/Runner/MainFlutterWindow.swift   native channel: directory/file pickers,

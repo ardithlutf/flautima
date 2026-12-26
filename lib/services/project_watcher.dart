@@ -19,7 +19,7 @@ class ProjectWatcher {
   final Map<String, String> _contents = {};
 
   /// Folders written by builds and tools, never by someone editing the project.
-  static const Set<String> _ignored = {
+  static const Set<String> toolFolders = {
     '.dart_tool',
     '.gradle',
     '.kotlin',
@@ -42,7 +42,7 @@ class ProjectWatcher {
     final parts = path.split('/');
     // Only these say the branch or commit moved; `git status` rewrites others.
     if (parts.first == '.git') return path == '.git/HEAD' || path == '.git/logs/HEAD';
-    if (_generated.contains(path) || parts.any(_ignored.contains)) return false;
+    if (_generated.contains(path) || parts.any(toolFolders.contains)) return false;
     final buildOutput = parts.first == 'build' ||
         (parts.length > 1 && const {'android', 'ios'}.contains(parts.first) && parts[1] == 'build');
     return !buildOutput;
@@ -52,6 +52,12 @@ class ProjectWatcher {
       const {'.fvmrc', '.fvm/fvm_config.json', 'fvm_config.json'}.contains(path);
 
   static bool affectsGitHistory(String path) => path.startsWith('.git/');
+
+  /// Whether the Analyze page's view of the code or packages may differ.
+  static bool affectsAnalysis(String path) {
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    return name.endsWith('.dart') || name == 'pubspec.yaml' || name == 'pubspec.lock';
+  }
 
   /// Whether detected ids, flavors, entry points or dart defines may differ.
   static bool affectsDetection(String path) {

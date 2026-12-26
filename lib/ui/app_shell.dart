@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../models/project_config.dart';
+import 'analyze/analyze_page.dart';
 import 'dashboard/dashboard_page.dart';
 import 'history/history_page.dart';
 import 'log_drawer.dart';
@@ -10,7 +11,7 @@ import 'scheduler/scheduler_page.dart';
 import 'settings/settings_page.dart';
 import 'theme.dart';
 
-enum ShellPage { dashboard, scheduler, history, settings }
+enum ShellPage { dashboard, scheduler, history, analyze, settings }
 
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -48,6 +49,7 @@ class _AppShellState extends State<AppShell> {
       ShellPage.dashboard => const DashboardPage(),
       ShellPage.scheduler => const SchedulerPage(),
       ShellPage.history => const HistoryPage(),
+      ShellPage.analyze => const AnalyzePage(),
       ShellPage.settings => const SettingsPage(),
     };
 
@@ -129,6 +131,12 @@ class _Sidebar extends StatelessWidget {
             label: 'Build History',
             selected: page == ShellPage.history,
             onTap: () => onSelect(ShellPage.history),
+          ),
+          _NavItem(
+            icon: Icons.analytics_outlined,
+            label: 'Analyze',
+            selected: page == ShellPage.analyze,
+            onTap: () => onSelect(ShellPage.analyze),
           ),
           _NavItem(
             icon: Icons.tune,
