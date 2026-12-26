@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
-import '../../models/models.dart';
 import '../../services/git_service.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_widgets.dart';
-import 'step_heading.dart';
 
-/// ONB-5: git repository / remote validation (init + add origin helpers).
-class GitStep extends StatefulWidget {
-  const GitStep({super.key});
+/// ONB-5, shown inside the check: git repository / remote validation (init + add origin helpers).
+class GitPanel extends StatefulWidget {
+  const GitPanel({super.key, this.onChanged});
+
+  /// Called after a command here changed the setup.
+  final VoidCallback? onChanged;
 
   @override
-  State<GitStep> createState() => _GitStepState();
+  State<GitPanel> createState() => _GitPanelState();
 }
 
-class _GitStepState extends State<GitStep> {
+class _GitPanelState extends State<GitPanel> {
   final TextEditingController _remote = TextEditingController();
   GitStatusInfo? _status;
   bool _loading = false;
@@ -67,6 +68,7 @@ class _GitStepState extends State<GitStep> {
           : 'git init failed: ${outcome.output.split('\n').first}';
     });
     await _refresh();
+    if (mounted) widget.onChanged?.call();
   }
 
   Future<void> _addRemote() async {
@@ -89,9 +91,12 @@ class _GitStepState extends State<GitStep> {
     setState(() {
       _busy = false;
       _messageOk = outcome.success;
-      _message = outcome.success ? 'Added origin → $url' : 'git remote add failed: ${outcome.output.split('\n').first}';
+      _message = outcome.success
+          ? 'Added origin → $url'
+          : 'git remote add failed: ${outcome.output.split('\n').first}';
     });
     await _refresh();
+    if (mounted) widget.onChanged?.call();
   }
 
   Future<void> _testRemote() async {
@@ -122,7 +127,10 @@ class _GitStepState extends State<GitStep> {
           const SizedBox(width: 10),
           SizedBox(
             width: 140,
-            child: Text(label, style: const TextStyle(fontSize: 12.5, color: Palette.textSecondary)),
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary),
+            ),
           ),
           Expanded(child: value),
         ],
@@ -132,7 +140,6 @@ class _GitStepState extends State<GitStep> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = AppScope.of(context);
     final status = _status;
     final isRepo = status?.isRepo ?? false;
     final dirtyCount = status?.dirtyCount ?? 0;
@@ -140,83 +147,75 @@ class _GitStepState extends State<GitStep> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const StepHeading(
-          title: 'Git repository',
-          subtitle:
-              'Flautima reads git status for the dashboard and validates remote access. It never commits or pushes for you.',
-        ),
-        const SizedBox(height: 18),
-        SectionCard(
-          child: Column(
-            children: [
-              _row(
-                Icons.folder_outlined,
-                'Repository',
-                status == null
-                    ? const Text('checking…', style: TextStyle(fontSize: 12.5))
-                    : StatusChip(
-                        label: isRepo ? 'git repository' : 'not a git repository',
-                        color: isRepo ? Palette.success : Palette.warning,
-                        icon: isRepo ? Icons.check_circle_outline : Icons.info_outline,
-                      ),
+        Column(
+          children: [
+            _row(
+              Icons.folder_outlined,
+              'Repository',
+              status == null
+                  ? const Text('checking…', style: TextStyle(fontSize: AppText.body))
+                  : StatusChip(
+                      label: isRepo ? 'git repository' : 'not a git repository',
+                      color: isRepo ? Palette.success : Palette.warning,
+                      icon: isRepo ? Icons.check_circle_outline : Icons.info_outline,
+                    ),
+            ),
+            _row(
+              Icons.call_split,
+              'Branch',
+              Text(
+                (status?.branch ?? '').isEmpty ? '—' : status!.branch!,
+                style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
               ),
-              _row(
-                Icons.call_split,
-                'Branch',
-                Text(
-                  (status?.branch ?? '').isEmpty ? '—' : status!.branch!,
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            _row(
+              Icons.cloud_outlined,
+              'Origin remote',
+              Text(
+                status?.hasRemote == true ? status!.remoteUrl! : 'not configured',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppText.body,
+                  fontWeight: FontWeight.w600,
+                  color: status?.hasRemote == true ? Palette.text : Palette.textMuted,
                 ),
               ),
-              _row(
-                Icons.cloud_outlined,
-                'Origin remote',
-                Text(
-                  status?.hasRemote == true ? status!.remoteUrl! : 'not configured',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: status?.hasRemote == true ? Palette.text : Palette.textMuted,
-                  ),
-                ),
-              ),
-              _row(
-                Icons.edit_outlined,
-                'Working tree',
-                Text(
-                  !isRepo
-                      ? '—'
+            ),
+            _row(
+              Icons.edit_outlined,
+              'Working tree',
+              Text(
+                !isRepo
+                    ? '—'
+                    : dirtyCount == 0
+                    ? 'clean'
+                    : '$dirtyCount uncommitted change${dirtyCount == 1 ? '' : 's'}',
+                style: TextStyle(
+                  fontSize: AppText.body,
+                  fontWeight: FontWeight.w600,
+                  color: !isRepo
+                      ? Palette.textMuted
                       : dirtyCount == 0
-                          ? 'clean'
-                          : '$dirtyCount uncommitted change${dirtyCount == 1 ? '' : 's'}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: !isRepo
-                        ? Palette.textMuted
-                        : dirtyCount == 0
-                            ? Palette.success
-                            : Palette.warning,
-                  ),
+                      ? Palette.success
+                      : Palette.warning,
                 ),
               ),
-              _row(
-                Icons.vpn_key_outlined,
-                'Auth hints',
-                Text(
-                  status?.hasAuthHint == true
-                      ? [
-                          if (status!.hasSshKeys) 'SSH keys detected',
-                          if ((status.credentialHelper ?? '').isNotEmpty)
-                            'credential.helper=${status.credentialHelper}',
-                        ].join(' · ')
-                      : 'no SSH keys or credential helper found',
-                  style: const TextStyle(fontSize: 12.5, color: Palette.textSecondary),
-                ),
+            ),
+            _row(
+              Icons.vpn_key_outlined,
+              'Auth hints',
+              Text(
+                status?.hasAuthHint == true
+                    ? [
+                        if (status!.hasSshKeys) 'SSH keys detected',
+                        if ((status.credentialHelper ?? '').isNotEmpty)
+                          'credential.helper=${status.credentialHelper}',
+                      ].join(' · ')
+                    : 'no SSH keys or credential helper found',
+                style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
         if (status != null && !isRepo)
@@ -241,10 +240,7 @@ class _GitStepState extends State<GitStep> {
                 ),
               ),
               const SizedBox(width: 10),
-              FilledButton(
-                onPressed: _busy ? null : _addRemote,
-                child: const Text('Add origin'),
-              ),
+              FilledButton(onPressed: _busy ? null : _addRemote, child: const Text('Add origin')),
             ],
           ),
           const SizedBox(height: 12),
@@ -278,21 +274,11 @@ class _GitStepState extends State<GitStep> {
             child: Text(
               _message!,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: AppText.body,
                 color: _messageOk == true ? Palette.success : Palette.danger,
               ),
             ),
           ),
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            FilledButton.icon(
-              onPressed: _busy ? null : () => controller.setOnboardingStep(OnboardingStep.preflight),
-              icon: const Icon(Icons.arrow_forward, size: 16),
-              label: const Text('Continue to connection test'),
-            ),
-          ],
-        ),
       ],
     );
   }

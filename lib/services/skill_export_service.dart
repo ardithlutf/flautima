@@ -7,7 +7,7 @@ import '../core/app_paths.dart';
 /// Saves the bundled project-setup skill so the user can hand it to an AI agent.
 class SkillExportService {
   static const String fileName = 'flautima-project-setup.md';
-  static const String assetPath = 'assets/skills/$fileName';
+  static const String assetPath = 'docs/skills/$fileName';
 
   /// Writes the skill to `~/Downloads` and returns its path. An existing file
   /// with other content is kept; the new one gets a numbered name.

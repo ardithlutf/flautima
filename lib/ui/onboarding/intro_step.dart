@@ -22,7 +22,7 @@ class IntroStep extends StatelessWidget {
             height: 32,
             decoration: BoxDecoration(
               color: Palette.surface,
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               border: Border.all(color: Palette.border),
             ),
             child: Icon(icon, size: 17, color: Palette.accent),
@@ -32,11 +32,11 @@ class IntroStep extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                Text(title, style: const TextStyle(fontSize: AppText.strong, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(
                   body,
-                  style: const TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
+                  style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
                 ),
               ],
             ),
@@ -54,12 +54,12 @@ class IntroStep extends StatelessWidget {
       children: [
         const Text(
           'Welcome to Flautima',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.4),
+          style: TextStyle(fontSize: AppText.display, fontWeight: FontWeight.w800, letterSpacing: -0.4),
         ),
         const SizedBox(height: 10),
         const Text(
           'The macOS control room for your Flutter releases: build APKs, ship to Google Play and TestFlight, and keep scheduled builds running with launchd — without leaving the desktop.',
-          style: TextStyle(fontSize: 14, color: Palette.textSecondary, height: 1.5),
+          style: TextStyle(fontSize: AppText.strong, color: Palette.textSecondary, height: 1.5),
         ),
         const SizedBox(height: 24),
         _feature(
@@ -137,13 +137,13 @@ class _SetupSkillCardState extends State<_SetupSkillCard> {
         children: [
           const Text(
             'First, prepare your Flutter project',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+            style: TextStyle(fontSize: AppText.strong, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
           const Text(
             'Download this skill and give it to your AI coding agent inside your project. It checks '
             'and refactors the project (app IDs, environments, signing) to match what Flautima expects.',
-            style: TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
+            style: TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -166,7 +166,7 @@ class _SetupSkillCardState extends State<_SetupSkillCard> {
             const SizedBox(height: 8),
             Text(
               _error ?? 'Saved to ${AppPaths.pretty(saved!)}',
-              style: TextStyle(fontSize: 12, color: _error == null ? Palette.success : Palette.danger),
+              style: TextStyle(fontSize: AppText.small, color: _error == null ? Palette.success : Palette.danger),
             ),
           ],
         ],

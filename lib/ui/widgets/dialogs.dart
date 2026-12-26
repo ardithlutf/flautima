@@ -6,19 +6,15 @@ import 'form_widgets.dart';
 import 'segment_bar.dart';
 
 /// Standard modal shell used across Flautima (dark surface, rounded border).
-Future<T?> showAppDialog<T>(
-  BuildContext context, {
-  required Widget child,
-  double width = 540,
-}) {
+Future<T?> showAppDialog<T>(BuildContext context, {required Widget child, double width = 540}) {
   return showDialog<T>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.55),
+    barrierColor: Palette.scrim,
     builder: (context) => Dialog(
       backgroundColor: Palette.surfaceHigh,
-      surfaceTintColor: Colors.transparent,
+      surfaceTintColor: Palette.none,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         side: const BorderSide(color: Palette.border),
       ),
       child: ConstrainedBox(
@@ -40,12 +36,7 @@ Future<bool> confirmAction(
   final result = await showAppDialog<bool>(
     context,
     width: 440,
-    child: _ConfirmBody(
-      title: title,
-      message: message,
-      confirmLabel: confirmLabel,
-      danger: danger,
-    ),
+    child: _ConfirmBody(title: title, message: message, confirmLabel: confirmLabel, danger: danger),
   );
   return result ?? false;
 }
@@ -71,27 +62,25 @@ class _ConfirmBody extends StatelessWidget {
       children: [
         Text(title, style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 10),
-        Text(message, style: const TextStyle(fontSize: 13, color: Palette.textSecondary, height: 1.45)),
+        Text(
+          message,
+          style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary, height: 1.45),
+        ),
         const SizedBox(height: 20),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            const SizedBox(width: 10),
-            FilledButton(
-              style: danger
-                  ? FilledButton.styleFrom(
-                      backgroundColor: Palette.danger,
-                      foregroundColor: const Color(0xFF2A0808),
-                    )
-                  : null,
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(confirmLabel),
-            ),
-          ],
+        Align(
+          alignment: Alignment.centerRight,
+          child: Wrap(
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.sm,
+            children: [
+              OutlinedButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+              FilledButton(
+                style: danger ? dangerButtonStyle : null,
+                onPressed: () => Navigator.of(context).pop(true),
+                child: Text(confirmLabel),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -148,13 +137,15 @@ class _ApkOptionsDialogState extends State<ApkOptionsDialog> {
       }
       overrides[line.substring(0, index).trim()] = line.substring(index + 1).trim();
     }
-    Navigator.of(context).pop(BuildOptions(
-      mode: _mode,
-      splitPerAbi: _splitPerAbi,
-      obfuscate: _obfuscate,
-      splitDebugInfoPath: _debugInfo.text.trim().isEmpty ? 'build/symbols' : _debugInfo.text.trim(),
-      dartDefineOverrides: overrides,
-    ));
+    Navigator.of(context).pop(
+      BuildOptions(
+        mode: _mode,
+        splitPerAbi: _splitPerAbi,
+        obfuscate: _obfuscate,
+        splitDebugInfoPath: _debugInfo.text.trim().isEmpty ? 'build/symbols' : _debugInfo.text.trim(),
+        dartDefineOverrides: overrides,
+      ),
+    );
   }
 
   @override
@@ -167,7 +158,7 @@ class _ApkOptionsDialogState extends State<ApkOptionsDialog> {
         const SizedBox(height: 4),
         const Text(
           'Applies to the next APK, AAB or scheduled build.',
-          style: TextStyle(fontSize: 12, color: Palette.textMuted),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted),
         ),
         const SizedBox(height: 18),
         const FieldLabel('Build mode'),
@@ -212,7 +203,10 @@ class _ApkOptionsDialogState extends State<ApkOptionsDialog> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 10),
-          Text(_error!, style: const TextStyle(color: Palette.danger, fontSize: 12)),
+          Text(
+            _error!,
+            style: const TextStyle(color: Palette.danger, fontSize: AppText.small),
+          ),
         ],
         const SizedBox(height: 20),
         Row(

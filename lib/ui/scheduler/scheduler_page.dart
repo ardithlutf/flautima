@@ -8,30 +8,14 @@ import '../../util/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/notice.dart';
+import '../widgets/page_scaffold.dart';
+import '../widgets/pressable.dart';
 import 'job_dialog.dart';
 
-/// AUT-4: manage launchd-backed scheduled APK builds.
+/// AUT-4: manage launchd-backed scheduled APK builds, soonest first.
 class SchedulerPage extends StatelessWidget {
   const SchedulerPage({super.key});
-
-  void _snack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Future<void> _create(BuildContext context) async {
-    final controller = AppScope.read(context);
-    final result = await showJobDialog(context);
-    if (result == null) return;
-    final error = await controller.createJob(
-      environmentId: result.environmentId,
-      scheduleType: result.scheduleType,
-      spec: result.spec,
-      buildOptions: result.buildOptions,
-      enabled: result.enabled,
-    );
-    if (!context.mounted) return;
-    _snack(context, error == null ? 'Scheduled job created.' : 'launchd error: $error');
-  }
 
   Future<void> _edit(BuildContext context, ScheduledJob job) async {
     final controller = AppScope.read(context);
@@ -39,7 +23,11 @@ class SchedulerPage extends StatelessWidget {
     if (result == null) return;
     final error = await controller.updateJob(result.applyTo(job));
     if (!context.mounted) return;
-    _snack(context, error == null ? 'Scheduled job updated.' : 'launchd error: $error');
+    showNotice(
+      context,
+      error == null ? 'Scheduled job updated.' : 'Saved, but macOS could not schedule it: $error',
+      error: error != null,
+    );
   }
 
   Future<void> _delete(BuildContext context, ScheduledJob job) async {
@@ -47,160 +35,173 @@ class SchedulerPage extends StatelessWidget {
     final ok = await confirmAction(
       context,
       title: 'Delete scheduled job?',
-      message:
-          'The launchd agent ${job.launchAgentLabel} is unloaded and its plist removed. Build history is kept.',
+      message: 'It stops running, and a run in progress is ended. Build history is kept.',
       confirmLabel: 'Delete job',
       danger: true,
     );
-    if (!ok) return;
+    if (!ok || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
     await controller.deleteJob(job);
+    showNoticeOn(messenger, 'Scheduled job deleted.', onUndo: () async {
+      final error = await controller.restoreJob(job);
+      if (error != null) {
+        showNoticeOn(messenger, 'Restored, but macOS could not schedule it: $error', error: true);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
     final project = controller.activeProject;
-    final jobs = project == null ? const <ScheduledJob>[] : controller.state.jobsFor(project.id);
+    final now = DateTime.now();
+    final jobs = <(ScheduledJob, DateTime?)>[
+      if (project != null)
+        for (final job in controller.state.jobsFor(project.id))
+          (job, job.enabled ? job.nextRunAfter(now) : null),
+    ]..sort((a, b) {
+        if (a.$2 == null || b.$2 == null) return (a.$2 == null ? 1 : 0) - (b.$2 == null ? 1 : 0);
+        return a.$2!.compareTo(b.$2!);
+      });
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Scheduler', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Scheduled APK builds are backed by per-job launchd agents, so they run headless even when Flautima is closed. Each run appends to the job log and posts a macOS notification.',
-                      style: TextStyle(fontSize: 12.5, color: Palette.textSecondary, height: 1.45),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-              OutlinedButton.icon(
-                onPressed: controller.refreshLaunchdStatus,
-                icon: const Icon(Icons.sync, size: 15),
-                label: const Text('Refresh status'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
-                onPressed: project == null ? null : () => _create(context),
-                icon: const Icon(Icons.add_alarm, size: 16),
-                label: const Text('New job'),
-              ),
-            ],
+    return PageScaffold(
+      title: 'Scheduler',
+      subtitle: 'APK builds that run on time, even when Flautima is closed',
+      actions: [
+        IconAction(
+          icon: Icons.refresh,
+          tooltip: 'Refresh status',
+          onTap: controller.refreshLaunchdStatus,
+        ),
+        if (jobs.isNotEmpty)
+          FilledButton.icon(
+            onPressed: () => createJobWithDialog(context),
+            icon: const Icon(Icons.add_alarm, size: 16),
+            label: const Text('New job'),
           ),
-        ),
-        Expanded(
-          child: project == null
-              ? const EmptyHint(
-                  icon: Icons.schedule,
-                  title: 'No project selected',
-                  message: 'Add a Flutter project first to schedule builds.',
-                )
-              : jobs.isEmpty
-                  ? EmptyHint(
-                      icon: Icons.schedule,
-                      title: 'No scheduled jobs yet',
-                      message:
-                          'Create a job to build an APK automatically — daily, weekly or as a one-off.',
-                      action: FilledButton.icon(
-                        onPressed: () => _create(context),
-                        icon: const Icon(Icons.add_alarm, size: 16),
-                        label: const Text('Schedule APK build'),
-                      ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(24, 2, 24, 28),
-                      itemCount: jobs.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) => _JobCard(
-                        job: jobs[index],
-                        project: project,
-                        onEdit: () => _edit(context, jobs[index]),
-                        onDelete: () => _delete(context, jobs[index]),
-                      ),
-                    ),
-        ),
       ],
+      child: project == null
+          ? const EmptyHint(
+              icon: Icons.schedule,
+              title: 'No project selected',
+              message: 'Add a Flutter project first to schedule builds.',
+            )
+          : jobs.isEmpty
+              ? EmptyHint(
+                  icon: Icons.schedule,
+                  title: 'No scheduled jobs yet',
+                  message: 'Create a job to build an APK automatically — daily, weekly or as a one-off.',
+                  action: FilledButton.icon(
+                    onPressed: () => createJobWithDialog(context),
+                    icon: const Icon(Icons.add_alarm, size: 16),
+                    label: const Text('Schedule APK build'),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
+                  itemCount: jobs.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: AppSpace.md),
+                  itemBuilder: (context, index) {
+                    final (job, next) = jobs[index];
+                    return _JobCard(
+                      key: ValueKey(job.id),
+                      job: job,
+                      next: next,
+                      project: project,
+                      onEdit: () => _edit(context, job),
+                      onDelete: () => _delete(context, job),
+                    );
+                  },
+                ),
     );
   }
 }
 
-class _JobCard extends StatelessWidget {
+class _JobCard extends StatefulWidget {
   const _JobCard({
+    super.key,
     required this.job,
+    required this.next,
     required this.project,
     required this.onEdit,
     required this.onDelete,
   });
 
   final ScheduledJob job;
+  final DateTime? next;
   final ProjectConfig project;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  Widget _jobStatusChip(String status) {
-    switch (status) {
-      case JobStatus.success:
-        return const StatusChip(label: 'Last run OK', color: Palette.success, icon: Icons.check_circle_outline);
-      case JobStatus.failed:
-        return const StatusChip(label: 'Last run failed', color: Palette.danger, icon: Icons.error_outline);
-      case JobStatus.cancelled:
-        return const StatusChip(label: 'Cancelled', color: Palette.warning, icon: Icons.block);
-      case JobStatus.missed:
-        return const StatusChip(label: 'Missed', color: Palette.warning, icon: Icons.schedule);
-      case JobStatus.never:
-        return const StatusChip(label: 'Never run', color: Palette.textMuted, icon: Icons.hourglass_empty);
-      default:
-        return StatusChip(label: status, color: Palette.textSecondary);
-    }
-  }
+  @override
+  State<_JobCard> createState() => _JobCardState();
+}
 
-  Widget _launchdChip(bool? loaded, String? error) {
+class _JobCardState extends State<_JobCard> {
+  bool _details = false;
+
+  /// Whether macOS will really run the job.
+  Widget _stateChip(bool? loaded, String? error) {
     if (error != null) {
-      return StatusChip(label: 'launchd error', color: Palette.danger, icon: Icons.error_outline, tooltip: error);
-    }
-    if (loaded == true) {
-      return const StatusChip(label: 'launchd loaded', color: Palette.success, icon: Icons.verified_outlined);
-    }
-    if (loaded == false) {
-      return const StatusChip(
-        label: 'launchd not loaded',
-        color: Palette.warning,
-        icon: Icons.report_problem_outlined,
-        tooltip: 'The agent is not registered with launchd — toggle the switch or edit the job to reload it.',
+      return StatusChip(
+        label: 'Not scheduled',
+        color: Palette.danger,
+        icon: Icons.error_outline,
+        tooltip: error,
       );
     }
-    return const StatusChip(label: 'launchd ?', color: Palette.textMuted, icon: Icons.help_outline);
+    if (!widget.job.enabled) {
+      return const StatusChip(label: 'Paused', color: Palette.textMuted, icon: Icons.pause_circle_outline);
+    }
+    return switch (loaded) {
+      true => const StatusChip(label: 'Active', color: Palette.success, icon: Icons.check_circle_outline),
+      false => const StatusChip(
+          label: 'Not scheduled',
+          color: Palette.warning,
+          icon: Icons.report_problem_outlined,
+          tooltip: 'macOS does not know this job. Switch it off and on to schedule it again.',
+        ),
+      null => const StatusChip(label: 'Checking…', color: Palette.textMuted, icon: Icons.hourglass_empty),
+    };
   }
 
-  Widget _meta(IconData icon, String text, {Color color = Palette.textSecondary}) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: color),
-        const SizedBox(width: 6),
-        Text(text, style: TextStyle(fontSize: 12, color: color)),
-      ],
-    );
+  (String, Color) _lastRun() {
+    final job = widget.job;
+    final when = relativeTime(parseIso(job.lastRunAt));
+    return switch (job.lastStatus) {
+      JobStatus.never => ('Never run', Palette.textMuted),
+      JobStatus.success => ('Last run succeeded $when', Palette.success),
+      JobStatus.failed => ('Last run failed $when', Palette.danger),
+      JobStatus.cancelled => ('Last run cancelled $when', Palette.warning),
+      JobStatus.missed => ('Missed its time', Palette.warning),
+      JobStatus.running => ('Running now', Palette.accent),
+      _ => (job.lastStatus, Palette.textSecondary),
+    };
   }
+
+  Widget _fact(String label, String value) => Padding(
+        padding: const EdgeInsets.only(top: AppSpace.xs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 130,
+              child: Text(label, style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted)),
+            ),
+            Expanded(child: SelectableText(value, style: const TextStyle(fontSize: AppText.small))),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final controller = AppScope.of(context);
-    final env = project.environmentById(job.environmentId);
-    final next = job.nextRunAfter(DateTime.now());
-    final loaded = controller.jobLoaded[job.id];
+    final job = widget.job;
+    final next = widget.next;
+    final envLabel = widget.project.environmentById(job.environmentId)?.label ?? job.environmentId;
     final error = controller.jobErrors[job.id];
-    final lastRun = parseIso(job.lastRunAt);
+    final pending = controller.isJobPending(job.id);
+    final (lastRun, lastColor) = _lastRun();
     final durationMs = job.lastDurationMs;
 
     return SectionCard(
@@ -209,114 +210,96 @@ class _JobCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: Palette.accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(Icons.android, size: 18, color: Palette.accent),
-              ),
-              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'APK build · ${env?.label ?? job.environmentId}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      next == null
+                          ? (job.enabled ? 'No upcoming run' : job.describeSchedule())
+                          : 'Next run ${relativeTime(next)}',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const SizedBox(height: 2),
                     Text(
-                      '${job.describeSchedule()} · ${job.buildOptions.summary}',
-                      style: const TextStyle(fontSize: 12, color: Palette.textSecondary),
+                      [
+                        if (next != null) formatDateTime(next),
+                        if (next != null || job.enabled) job.describeSchedule(),
+                        envLabel,
+                      ].join(' · '),
+                      style: const TextStyle(fontSize: AppText.body, color: Palette.textSecondary),
                     ),
+                    Text(lastRun, style: TextStyle(fontSize: AppText.small, color: lastColor)),
                   ],
                 ),
               ),
-              _jobStatusChip(job.lastStatus),
-              const SizedBox(width: 8),
-              _launchdChip(loaded, error),
-              const SizedBox(width: 4),
-              Switch(
-                value: job.enabled,
-                onChanged: (value) async {
-                  final message = await controller.setJobEnabled(job, value);
-                  if (message != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('launchd error: $message')),
-                    );
-                  }
-                },
+              _stateChip(controller.jobLoaded[job.id], error),
+              const SizedBox(width: AppSpace.sm),
+              Semantics(
+                label: 'Run on schedule',
+                child: Switch(
+                  value: job.enabled,
+                  onChanged: (value) async {
+                    final message = await controller.setJobEnabled(job, value);
+                    if (message != null && context.mounted) {
+                      showNotice(context, 'macOS could not change the schedule: $message', error: true);
+                    }
+                  },
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 18,
-            runSpacing: 8,
-            children: [
-              _meta(
-                Icons.event_available_outlined,
-                next != null ? 'Next run ${formatDateTime(next)}' : 'No upcoming run',
-              ),
-              _meta(
-                Icons.history,
-                lastRun == null
-                    ? 'Never executed'
-                    : 'Last run ${relativeTime(lastRun)} · ${job.lastStatus}'
-                        '${durationMs != null ? ' · ${formatDuration(Duration(milliseconds: durationMs))}' : ''}',
-              ),
-              if (error != null)
-                _meta(Icons.error_outline, 'launchd: $error', color: Palette.danger),
-            ],
-          ),
-          const SizedBox(height: 12),
+          if (error != null) ...[
+            const SizedBox(height: AppSpace.sm),
+            ErrorCard(headline: 'macOS could not schedule this job', suggestion: error),
+          ],
+          const SizedBox(height: AppSpace.md),
           Row(
             children: [
-              FilledButton.icon(
-                onPressed: controller.isJobPending(job.id) ? null : () => controller.runJobNow(job),
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: const Text('Run now'),
-              ),
-              const SizedBox(width: 8),
               OutlinedButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 15),
+                onPressed: pending ? null : () => controller.runJobNow(job),
+                icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                label: Text(pending ? 'Running…' : 'Run now'),
+              ),
+              const SizedBox(width: AppSpace.sm),
+              OutlinedButton.icon(
+                onPressed: widget.onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 16),
                 label: const Text('Edit'),
               ),
               if (job.lastLogPath != null) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpace.sm),
                 OutlinedButton.icon(
                   onPressed: () => controller.openLogFile(
                     job.lastLogPath!,
-                    title: 'Scheduled build log · ${env?.label ?? job.environmentId}',
+                    title: 'Scheduled build log · $envLabel',
                   ),
-                  icon: const Icon(Icons.article_outlined, size: 15),
-                  label: const Text('View last log'),
+                  icon: const Icon(Icons.article_outlined, size: 16),
+                  label: const Text('Last log'),
                 ),
               ],
               const Spacer(),
-              Flexible(
-                child: Text(
-                  job.launchAgentLabel,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Palette.textMuted,
-                    fontFamily: Palette.monoFamily,
-                  ),
-                ),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: Palette.textSecondary),
+                onPressed: () => setState(() => _details = !_details),
+                child: Text(_details ? 'Hide details' : 'Details'),
               ),
-              const SizedBox(width: 10),
-              OutlinedButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline, size: 15),
-                label: const Text('Delete'),
+              IconAction(
+                icon: Icons.delete_outline,
+                tooltip: 'Delete job',
+                color: Palette.danger,
+                onTap: pending ? null : widget.onDelete,
               ),
             ],
           ),
+          if (_details) ...[
+            const SizedBox(height: AppSpace.sm),
+            const Divider(),
+            const SizedBox(height: AppSpace.xs),
+            _fact('Build', 'APK · ${job.buildOptions.summary}'),
+            if (durationMs != null)
+              _fact('Last duration', formatDuration(Duration(milliseconds: durationMs))),
+            _fact('launchd agent', job.launchAgentLabel),
+          ],
         ],
       ),
     );

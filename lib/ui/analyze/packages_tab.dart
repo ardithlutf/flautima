@@ -7,6 +7,7 @@ import '../../models/project_config.dart';
 import '../../util/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pressable.dart';
 import '../widgets/segment_bar.dart';
 import 'analyze_widgets.dart';
 
@@ -28,14 +29,13 @@ class _PackagesTabState extends State<PackagesTab> {
   final Set<String> _open = {};
 
   bool _matches(PackageInfo package, _Filter filter) => switch (filter) {
-        _Filter.all => true,
-        _Filter.direct =>
-          package.kind == PackageKind.direct || package.kind == PackageKind.overridden,
-        _Filter.dev => package.kind == PackageKind.dev,
-        _Filter.transitive => package.kind == PackageKind.transitive,
-        _Filter.flagged => package.flagged,
-        _Filter.outdated => package.outdated?.hasNewer ?? false,
-      };
+    _Filter.all => true,
+    _Filter.direct => package.kind == PackageKind.direct || package.kind == PackageKind.overridden,
+    _Filter.dev => package.kind == PackageKind.dev,
+    _Filter.transitive => package.kind == PackageKind.transitive,
+    _Filter.flagged => package.flagged,
+    _Filter.outdated => package.outdated?.hasNewer ?? false,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +59,8 @@ class _PackagesTabState extends State<PackagesTab> {
       for (final package in report.packages)
         if (_matches(package, filter) && package.name.toLowerCase().contains(query)) package,
     ];
+    // Problems first; otherwise the report's own order.
+    final ordered = [...shown.where((p) => p.flagged), ...shown.where((p) => !p.flagged)];
     String label(String text, _Filter value) =>
         '$text ${report.packages.where((p) => _matches(p, value)).length}';
 
@@ -86,27 +88,16 @@ class _PackagesTabState extends State<PackagesTab> {
                   SegmentOption(value: _Filter.all, label: label('All', _Filter.all)),
                   SegmentOption(value: _Filter.direct, label: label('Direct', _Filter.direct)),
                   SegmentOption(value: _Filter.dev, label: label('Dev', _Filter.dev)),
-                  SegmentOption(
-                    value: _Filter.transitive,
-                    label: label('Transitive', _Filter.transitive),
-                  ),
+                  SegmentOption(value: _Filter.transitive, label: label('Transitive', _Filter.transitive)),
                   SegmentOption(value: _Filter.flagged, label: label('Flagged', _Filter.flagged)),
                   if (checked)
-                    SegmentOption(
-                      value: _Filter.outdated,
-                      label: label('Outdated', _Filter.outdated),
-                    ),
+                    SegmentOption(value: _Filter.outdated, label: label('Outdated', _Filter.outdated)),
                 ],
               ),
               FilledButton.icon(
-                onPressed: analysis.checkingUpdates
-                    ? null
-                    : () => analysis.checkUpdates(widget.project),
+                onPressed: analysis.checkingUpdates ? null : () => analysis.checkUpdates(widget.project),
                 icon: analysis.checkingUpdates
-                    ? const SizedBox.square(
-                        dimension: 13,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const SizedBox.square(dimension: 13, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.cloud_sync_outlined, size: 15),
                 label: Text(analysis.checkingUpdates ? 'Checking…' : 'Check for updates'),
               ),
@@ -117,9 +108,9 @@ class _PackagesTabState extends State<PackagesTab> {
             child: Text(
               analysis.updatesCheckedAt == null
                   ? 'Checking runs “flutter pub outdated”, which sends your package names to pub.dev. '
-                      'Everything else here is read from disk.'
+                        'Everything else here is read from disk.'
                   : 'pub.dev checked ${relativeTime(analysis.updatesCheckedAt)}.',
-              style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+              style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
             ),
           ),
           Expanded(
@@ -140,7 +131,7 @@ class _PackagesTabState extends State<PackagesTab> {
                 else
                   SliverList.builder(
                     itemCount: shown.length,
-                    itemBuilder: (context, index) => _row(shown[index]),
+                    itemBuilder: (context, index) => _row(ordered[index]),
                   ),
                 const SliverToBoxAdapter(child: SizedBox(height: 20)),
               ],
@@ -182,7 +173,10 @@ class _PackagesTabState extends State<PackagesTab> {
       for (final note in report.notes)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
-          child: Text(note, style: const TextStyle(fontSize: 12, color: Palette.warning)),
+          child: Text(
+            note,
+            style: const TextStyle(fontSize: AppText.small, color: Palette.warning),
+          ),
         ),
     ];
   }
@@ -200,83 +194,69 @@ class _PackagesTabState extends State<PackagesTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => setState(
-                  () => open ? _open.remove(package.name) : _open.add(package.name),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              package.name,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            Pressable(
+              radius: AppRadius.xl,
+              expanded: open,
+              onTap: () => setState(() => open ? _open.remove(package.name) : _open.add(package.name)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            package.name,
+                            style: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            [
+                              package.version ?? package.constraint ?? '—',
+                              if (newer) '→ ${outdated!.latest}',
+                            ].join(' '),
+                            style: TextStyle(
+                              fontSize: AppText.small,
+                              color: newer ? Palette.warning : Palette.textSecondary,
                             ),
-                            Text(
-                              [
-                                package.version ?? package.constraint ?? '—',
-                                if (newer) '→ ${outdated!.latest}',
-                              ].join(' '),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: newer ? Palette.warning : Palette.textSecondary,
-                              ),
+                          ),
+                          if (package.kind != PackageKind.direct)
+                            StatusChip(label: package.kind.name, color: Palette.textSecondary),
+                          if (package.source != 'pub.dev' && package.source.isNotEmpty)
+                            StatusChip(label: package.source, color: Palette.purple),
+                          if (outdated?.discontinued ?? false)
+                            const StatusChip(label: 'Discontinued', color: Palette.danger),
+                          if (outdated?.retracted ?? false)
+                            const StatusChip(label: 'Retracted', color: Palette.danger),
+                          if (outdated?.advisory ?? false)
+                            const StatusChip(label: 'Security advisory', color: Palette.danger),
+                          if (package.unusedHint)
+                            const StatusChip(
+                              label: 'No imports found',
+                              color: Palette.warning,
+                              tooltip:
+                                  'A hint only: build tools, plugins and icon fonts '
+                                  'work without an import.',
                             ),
-                            if (package.kind != PackageKind.direct)
-                              StatusChip(label: package.kind.name, color: Palette.textSecondary),
-                            if (package.source != 'pub.dev' && package.source.isNotEmpty)
-                              StatusChip(label: package.source, color: Palette.purple),
-                            if (outdated?.discontinued ?? false)
-                              const StatusChip(label: 'Discontinued', color: Palette.danger),
-                            if (outdated?.retracted ?? false)
-                              const StatusChip(label: 'Retracted', color: Palette.danger),
-                            if (outdated?.advisory ?? false)
-                              const StatusChip(label: 'Security advisory', color: Palette.danger),
-                            if (package.unusedHint)
-                              const StatusChip(
-                                label: 'No imports found',
-                                color: Palette.warning,
-                                tooltip: 'A hint only: build tools, plugins and icon fonts '
-                                    'work without an import.',
-                              ),
-                            if (package.devUsedInLib)
-                              const StatusChip(
-                                label: 'Dev dependency used in lib/',
-                                color: Palette.warning,
-                              ),
-                          ],
-                        ),
+                          if (package.devUsedInLib)
+                            const StatusChip(label: 'Dev dependency used in lib/', color: Palette.warning),
+                        ],
                       ),
-                      const SizedBox(width: 10),
-                      Text(
-                        uses == 0 ? '' : '$uses file${uses == 1 ? '' : 's'}',
-                        style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        open ? Icons.expand_less : Icons.expand_more,
-                        size: 16,
-                        color: Palette.textMuted,
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      uses == 0 ? '' : '$uses file${uses == 1 ? '' : 's'}',
+                      style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(open ? Icons.expand_less : Icons.expand_more, size: 16, color: Palette.textMuted),
+                  ],
                 ),
               ),
             ),
-            if (open)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                child: _details(package),
-              ),
+            if (open) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: _details(package)),
           ],
         ),
       ),
@@ -293,9 +273,10 @@ class _PackagesTabState extends State<PackagesTab> {
         Fact('Locked version', package.version ?? 'unknown'),
         Fact(
           'Source',
-          [package.source.isEmpty ? 'unknown' : package.source, package.sourceDetail]
-              .where((s) => s.isNotEmpty)
-              .join(' · '),
+          [
+            package.source.isEmpty ? 'unknown' : package.source,
+            package.sourceDetail,
+          ].where((s) => s.isNotEmpty).join(' · '),
         ),
         if (outdated != null) ...[
           Fact('Upgradable to', outdated.upgradable ?? '—'),
@@ -310,8 +291,7 @@ class _PackagesTabState extends State<PackagesTab> {
               ? 'no project file'
               : [
                   ...package.files.take(shownFiles),
-                  if (package.files.length > shownFiles)
-                    '+${package.files.length - shownFiles} more',
+                  if (package.files.length > shownFiles) '+${package.files.length - shownFiles} more',
                 ].join('\n'),
         ),
       ],

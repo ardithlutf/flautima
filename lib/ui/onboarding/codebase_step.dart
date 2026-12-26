@@ -112,7 +112,7 @@ class _CodebaseStepState extends State<CodebaseStep> {
         pinnedFlutterVersion: pinned,
       );
       await controller.refreshInspection();
-      await controller.setOnboardingStep(OnboardingStep.fvm);
+      await controller.setOnboardingStep(OnboardingStep.preflight);
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -197,7 +197,7 @@ class _CodebaseStepState extends State<CodebaseStep> {
         const SizedBox(height: 22),
         const Text(
           'Flautima leaves your project files alone, except when you change the app version on the dashboard.',
-          style: TextStyle(fontSize: 12, color: Palette.textMuted, height: 1.45),
+          style: TextStyle(fontSize: AppText.small, color: Palette.textMuted, height: 1.45),
         ),
       ],
     );

@@ -7,6 +7,7 @@ import '../../models/project_config.dart';
 import '../../util/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/pressable.dart';
 import 'analyze_widgets.dart';
 import 'app_report_view.dart';
 
@@ -31,10 +32,7 @@ class _AppBuildsTabState extends State<AppBuildsTab> {
   void _load() {
     if (!mounted) return;
     final controller = AppScope.read(context);
-    controller.analysis.loadBuilds(
-      widget.project,
-      controller.state.historyFor(widget.project.id),
-    );
+    controller.analysis.loadBuilds(widget.project, controller.state.historyFor(widget.project.id));
   }
 
   @override
@@ -52,7 +50,8 @@ class _AppBuildsTabState extends State<AppBuildsTab> {
           return const EmptyHint(
             icon: Icons.inventory_2_outlined,
             title: 'No builds found',
-            message: 'Build an APK, app bundle or IPA (from the Dashboard or with Flutter) '
+            message:
+                'Build an APK, app bundle or IPA (from the Dashboard or with Flutter) '
                 'and it appears here.',
           );
         }
@@ -84,14 +83,14 @@ class _AppBuildsTabState extends State<AppBuildsTab> {
             return Tooltip(
               message: build.path,
               waitDuration: const Duration(milliseconds: 700),
-              child: InkWell(
+              child: Pressable(
                 onTap: () => analysis.analyzeBuild(build),
-                borderRadius: BorderRadius.circular(8),
+                selected: selected,
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
                     color: selected ? Palette.accent.withValues(alpha: 0.14) : null,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,13 +99,13 @@ class _AppBuildsTabState extends State<AppBuildsTab> {
                         build.name,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: AppText.body,
                           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
                       Text(
                         '${formatBytes(build.size)} · ${relativeTime(build.modified)}',
-                        style: const TextStyle(fontSize: 11, color: Palette.textMuted),
+                        style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
                       ),
                     ],
                   ),

@@ -1,59 +1,65 @@
 import 'package:flutter/material.dart';
 
-class Palette {
-  static const Color bg = Color(0xFF0B0F14);
-  static const Color surface = Color(0xFF111821);
-  static const Color surfaceHigh = Color(0xFF17202C);
-  static const Color surfaceHigher = Color(0xFF1E2938);
-  static const Color border = Color(0xFF223044);
-  static const Color borderStrong = Color(0xFF2E4059);
-  static const Color accent = Color(0xFF4CC2FF);
-  static const Color accentDeep = Color(0xFF2B8FD6);
-  static const Color text = Color(0xFFE8EEF5);
-  static const Color textSecondary = Color(0xFF93A3B8);
-  static const Color textMuted = Color(0xFF5F7085);
-  static const Color success = Color(0xFF3DDC97);
-  static const Color warning = Color(0xFFFFB454);
-  static const Color danger = Color(0xFFFF6B6B);
-  static const Color purple = Color(0xFFB18CFF);
-  static const String monoFamily = 'Menlo';
-}
+import 'tokens.dart';
+
+export 'tokens.dart';
+
+/// A 2 px ring around the focused control, else [idle].
+WidgetStateProperty<BorderSide?> _focusSide([BorderSide? idle]) => WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.focused)
+          ? const BorderSide(color: Palette.text, width: 2, strokeAlign: BorderSide.strokeAlignOutside)
+          : idle,
+    );
+
+/// Filled button for actions that delete or publish.
+final ButtonStyle dangerButtonStyle = FilledButton.styleFrom(
+  backgroundColor: Palette.danger,
+  foregroundColor: Palette.onDanger,
+);
 
 ThemeData buildFlautimaTheme() {
   const scheme = ColorScheme.dark(
     primary: Palette.accent,
-    onPrimary: Color(0xFF04202F),
+    onPrimary: Palette.onAccent,
     secondary: Palette.purple,
-    onSecondary: Color(0xFF1A1030),
+    onSecondary: Palette.onPurple,
     surface: Palette.surface,
     onSurface: Palette.text,
+    onSurfaceVariant: Palette.textSecondary,
     error: Palette.danger,
-    onError: Colors.white,
-    outline: Palette.border,
+    onError: Palette.onDanger,
+    outline: Palette.controlBorder,
+    outlineVariant: Palette.border,
   );
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: scheme,
     scaffoldBackgroundColor: Palette.bg,
-    hoverColor: Colors.white.withValues(alpha: 0.04),
+    hoverColor: Palette.hover,
     splashFactory: NoSplash.splashFactory,
   );
   final textTheme = base.textTheme.apply(bodyColor: Palette.text, displayColor: Palette.text).copyWith(
-        titleLarge: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Palette.text, letterSpacing: -0.2),
-        titleMedium: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Palette.text),
-        titleSmall: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text),
-        bodyLarge: const TextStyle(fontSize: 14, color: Palette.text, height: 1.45),
-        bodyMedium: const TextStyle(fontSize: 13, color: Palette.text, height: 1.4),
-        bodySmall: const TextStyle(fontSize: 12, color: Palette.textSecondary, height: 1.4),
-        labelLarge: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.text),
-        labelMedium: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Palette.textSecondary, letterSpacing: 0.3),
+        displaySmall: const TextStyle(
+            fontSize: AppText.display, fontWeight: FontWeight.w800, color: Palette.text, letterSpacing: -0.3),
+        titleLarge: const TextStyle(
+            fontSize: AppText.heading, fontWeight: FontWeight.w700, color: Palette.text, letterSpacing: -0.2),
+        titleMedium: const TextStyle(fontSize: AppText.title, fontWeight: FontWeight.w600, color: Palette.text),
+        titleSmall: const TextStyle(fontSize: AppText.strong, fontWeight: FontWeight.w700, color: Palette.text),
+        bodyLarge: const TextStyle(fontSize: AppText.strong, color: Palette.text, height: 1.45),
+        bodyMedium: const TextStyle(fontSize: AppText.body, color: Palette.text, height: 1.4),
+        bodySmall: const TextStyle(fontSize: AppText.small, color: Palette.textSecondary, height: 1.4),
+        labelLarge: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600, color: Palette.text),
+        labelMedium: const TextStyle(
+            fontSize: AppText.small, fontWeight: FontWeight.w600, color: Palette.textSecondary, letterSpacing: 0.3),
       );
 
   OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: BorderSide(color: color, width: width),
       );
+  final buttonShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md));
+  const buttonPadding = EdgeInsets.symmetric(horizontal: 14, vertical: AppSpace.md);
 
   return base.copyWith(
     textTheme: textTheme,
@@ -61,52 +67,71 @@ ThemeData buildFlautimaTheme() {
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
         color: Palette.surfaceHigher,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
         border: Border.all(color: Palette.border),
       ),
-      textStyle: const TextStyle(fontSize: 12, color: Palette.text),
+      textStyle: const TextStyle(fontSize: AppText.small, color: Palette.text),
       waitDuration: const Duration(milliseconds: 350),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: Palette.accent,
-        foregroundColor: const Color(0xFF04202F),
+        foregroundColor: Palette.onAccent,
         disabledBackgroundColor: Palette.surfaceHigher,
         disabledForegroundColor: Palette.textMuted,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+        padding: buttonPadding,
+        textStyle: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w700),
+        shape: buttonShape,
         elevation: 0,
-      ),
+      ).copyWith(side: _focusSide()),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: Palette.text,
         backgroundColor: Palette.surfaceHigh,
         disabledForegroundColor: Palette.textMuted,
-        side: const BorderSide(color: Palette.borderStrong),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
-      ),
+        padding: buttonPadding,
+        textStyle: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
+        shape: buttonShape,
+      ).copyWith(side: _focusSide(const BorderSide(color: Palette.borderStrong))),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: Palette.accent,
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
+        textStyle: const TextStyle(fontSize: AppText.body, fontWeight: FontWeight.w600),
+        shape: buttonShape,
+      ).copyWith(side: _focusSide()),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: Palette.textSecondary, shape: buttonShape)
+          .copyWith(side: _focusSide()),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Palette.bg,
       isDense: true,
-      hintStyle: const TextStyle(color: Palette.textMuted, fontSize: 13),
-      labelStyle: const TextStyle(color: Palette.textSecondary, fontSize: 12),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      enabledBorder: border(Palette.border),
-      focusedBorder: border(Palette.accent, 1.4),
-      border: border(Palette.border),
+      hintStyle: const TextStyle(color: Palette.textMuted, fontSize: AppText.body),
+      labelStyle: const TextStyle(color: Palette.textSecondary, fontSize: AppText.small),
+      helperStyle: const TextStyle(color: Palette.textMuted, fontSize: AppText.small),
+      errorStyle: const TextStyle(color: Palette.danger, fontSize: AppText.small),
+      errorMaxLines: 3,
+      contentPadding: const EdgeInsets.all(AppSpace.md),
+      enabledBorder: border(Palette.controlBorder),
+      focusedBorder: border(Palette.accent, 2),
+      errorBorder: border(Palette.danger),
+      focusedErrorBorder: border(Palette.danger, 2),
+      border: border(Palette.controlBorder),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Palette.surfaceHigher,
+      contentTextStyle: const TextStyle(fontSize: AppText.body, color: Palette.text),
+      actionTextColor: Palette.accent,
+      width: 480,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: const BorderSide(color: Palette.borderStrong),
+      ),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
@@ -115,20 +140,22 @@ ThemeData buildFlautimaTheme() {
       trackColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected) ? Palette.accent : Palette.surfaceHigher,
       ),
-      trackOutlineColor: WidgetStateProperty.all(Palette.borderStrong),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.focused) ? Palette.text : Palette.controlBorder,
+      ),
     ),
     scrollbarTheme: ScrollbarThemeData(
       thumbColor: WidgetStateProperty.all(Palette.borderStrong),
       thickness: WidgetStateProperty.all(6),
-      radius: const Radius.circular(4),
+      radius: const Radius.circular(AppRadius.xs),
     ),
     popupMenuTheme: PopupMenuThemeData(
       color: Palette.surfaceHigh,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         side: const BorderSide(color: Palette.border),
       ),
-      textStyle: const TextStyle(fontSize: 13, color: Palette.text),
+      textStyle: const TextStyle(fontSize: AppText.body, color: Palette.text),
     ),
     progressIndicatorTheme: const ProgressIndicatorThemeData(color: Palette.accent),
   );

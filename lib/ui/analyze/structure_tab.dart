@@ -6,10 +6,15 @@ import '../../models/project_config.dart';
 import '../../util/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/notice.dart';
+import '../widgets/pressable.dart';
 import '../widgets/segment_bar.dart';
 import 'analyze_widgets.dart';
 
 enum _Sort { name, size }
+
+/// The findings the tree can be narrowed to.
+enum _Only { cycles, unused }
 
 /// The project's folders and files, and who imports whom.
 class StructureTab extends StatefulWidget {
@@ -37,6 +42,7 @@ class _StructureTabState extends State<StructureTab> {
   final TextEditingController _search = TextEditingController();
   final ScrollController _tree = ScrollController();
   _Sort _sort = _Sort.name;
+  _Only? _only;
   String? _selected;
 
   @override
@@ -50,15 +56,25 @@ class _StructureTabState extends State<StructureTab> {
     final query = _search.text.trim().toLowerCase();
     int files(SourceFile a, SourceFile b) =>
         _sort == _Sort.size && a.lines != b.lines ? b.lines - a.lines : a.path.compareTo(b.path);
-    if (query.isNotEmpty) {
-      final matches = code.files.values.where((f) => f.path.toLowerCase().contains(query)).toList()
-        ..sort(files);
+    final only = switch (_only) {
+      _Only.cycles => {for (final group in code.cycles) ...group},
+      _Only.unused => code.unused.toSet(),
+      null => null,
+    };
+    if (query.isNotEmpty || only != null) {
+      final matches =
+          code.files.values
+              .where((f) => f.path.toLowerCase().contains(query) && (only?.contains(f.path) ?? true))
+              .toList()
+            ..sort(files);
       return [for (final file in matches) _Row(0, file: file)];
     }
     final rows = <_Row>[];
     void add(FolderNode node, int depth) {
-      final folders = [...node.folders]..sort((a, b) =>
-          _sort == _Sort.size && a.lines != b.lines ? b.lines - a.lines : a.name.compareTo(b.name));
+      final folders = [...node.folders]
+        ..sort(
+          (a, b) => _sort == _Sort.size && a.lines != b.lines ? b.lines - a.lines : a.name.compareTo(b.name),
+        );
       for (final folder in folders) {
         rows.add(_Row(depth, folder: folder));
         if (_open.contains(folder.path)) add(folder, depth + 1);
@@ -72,11 +88,14 @@ class _StructureTabState extends State<StructureTab> {
     return rows;
   }
 
+  void _toggle(_Only filter) => setState(() => _only = _only == filter ? null : filter);
+
   /// Selects a file and brings it into view in the tree.
   void _show(CodeStructure code, String path) {
     setState(() {
       _selected = path;
       _search.clear();
+      _only = null;
       final parts = path.split('/');
       for (var i = 1; i < parts.length; i++) {
         _open.add(parts.sublist(0, i).join('/'));
@@ -135,13 +154,17 @@ class _StructureTabState extends State<StructureTab> {
                   label: 'Circular imports',
                   value: formatCount(code.cycles.length),
                   color: code.cycles.isEmpty ? null : Palette.warning,
-                  tooltip: 'Groups of files that import each other',
+                  tooltip: 'Groups of files that import each other. Click to list them.',
+                  selected: _only == _Only.cycles,
+                  onTap: code.cycles.isEmpty ? null : () => _toggle(_Only.cycles),
                 ),
                 StatTile(
                   label: 'Possibly unused',
                   value: formatCount(code.unused.length),
                   color: code.unused.isEmpty ? null : Palette.warning,
-                  tooltip: 'lib/ files that nothing imports',
+                  tooltip: 'lib/ files that nothing imports. Click to list them.',
+                  selected: _only == _Only.unused,
+                  onTap: code.unused.isEmpty ? null : () => _toggle(_Only.unused),
                 ),
                 StatTile(
                   label: 'Generated files',
@@ -156,7 +179,7 @@ class _StructureTabState extends State<StructureTab> {
               padding: EdgeInsets.only(top: 6),
               child: Text(
                 'The project is very large: only the first files were read.',
-                style: TextStyle(fontSize: 11.5, color: Palette.warning),
+                style: TextStyle(fontSize: AppText.small, color: Palette.warning),
               ),
             ),
           const SizedBox(height: 10),
@@ -188,7 +211,7 @@ class _StructureTabState extends State<StructureTab> {
 
   Widget _treePanel(CodeStructure code) {
     final rows = _rows(code);
-    final searching = _search.text.trim().isNotEmpty;
+    final searching = _search.text.trim().isNotEmpty || _only != null;
     final unused = code.unused.toSet();
     final cyclic = {for (final group in code.cycles) ...group};
     return SectionCard(
@@ -218,9 +241,7 @@ class _StructureTabState extends State<StructureTab> {
           const SizedBox(height: 6),
           Expanded(
             child: rows.isEmpty
-                ? Center(
-                    child: Text('No file matches', style: Theme.of(context).textTheme.bodySmall),
-                  )
+                ? Center(child: Text('No file matches', style: Theme.of(context).textTheme.bodySmall))
                 : Material(
                     type: MaterialType.transparency,
                     child: ListView.builder(
@@ -239,9 +260,8 @@ class _StructureTabState extends State<StructureTab> {
                             label: folder.name,
                             figure: formatCount(folder.lines),
                             bold: true,
-                            onTap: () => setState(
-                              () => open ? _open.remove(folder.path) : _open.add(folder.path),
-                            ),
+                            onTap: () =>
+                                setState(() => open ? _open.remove(folder.path) : _open.add(folder.path)),
                           );
                         }
                         return _line(
@@ -254,8 +274,8 @@ class _StructureTabState extends State<StructureTab> {
                           mark: unused.contains(file.path)
                               ? 'Nothing imports this file'
                               : cyclic.contains(file.path)
-                                  ? 'Part of a circular import'
-                                  : null,
+                              ? 'Part of a circular import'
+                              : null,
                           onTap: () => setState(() => _selected = file.path),
                         );
                       },
@@ -278,14 +298,15 @@ class _StructureTabState extends State<StructureTab> {
     bool selected = false,
     String? mark,
   }) {
-    return InkWell(
+    return Pressable(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      selected: selected,
+      radius: AppRadius.sm,
       child: Container(
         padding: EdgeInsets.only(left: 4 + depth * 13.0, right: 8),
         decoration: BoxDecoration(
           color: selected ? Palette.accent.withValues(alpha: 0.14) : null,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
         child: Row(
           children: [
@@ -296,7 +317,7 @@ class _StructureTabState extends State<StructureTab> {
                 label,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: AppText.body,
                   fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
                   color: muted ? Palette.textMuted : Palette.text,
                 ),
@@ -309,7 +330,10 @@ class _StructureTabState extends State<StructureTab> {
               ),
               const SizedBox(width: 8),
             ],
-            Text(figure, style: const TextStyle(fontSize: 11, color: Palette.textMuted)),
+            Text(
+              figure,
+              style: const TextStyle(fontSize: AppText.caption, color: Palette.textMuted),
+            ),
           ],
         ),
       ),
@@ -334,16 +358,14 @@ class _Overview extends StatelessWidget {
         Panel(
           title: 'Largest files',
           children: [
-            for (final file in code.largest(10))
-              _file(file.path, figure: '${formatCount(file.lines)} lines'),
+            for (final file in code.largest(10)) _file(file.path, figure: '${formatCount(file.lines)} lines'),
           ],
         ),
         const SizedBox(height: 10),
         Panel(
           title: 'Most imported',
           children: [
-            for (final file in code.mostImported(10))
-              _file(file.path, figure: '${file.importedBy.length}×'),
+            for (final file in code.mostImported(10)) _file(file.path, figure: '${file.importedBy.length}×'),
           ],
         ),
         const SizedBox(height: 10),
@@ -363,8 +385,10 @@ class _Overview extends StatelessWidget {
             if (code.unused.isEmpty)
               const _None('Every file in lib/ is imported somewhere.')
             else
-              const _None('Nothing imports these. Check before deleting: code generators and '
-                  'reflection can use a file without an import.'),
+              const _None(
+                'Nothing imports these. Check before deleting: code generators and '
+                'reflection can use a file without an import.',
+              ),
             for (final path in code.unused) _file(path),
           ],
         ),
@@ -380,9 +404,9 @@ class _None extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Text(text, style: Theme.of(context).textTheme.bodySmall),
-      );
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+  );
 }
 
 class _CycleGroup extends StatefulWidget {
@@ -406,11 +430,7 @@ class _CycleGroupState extends State<_CycleGroup> {
       children: [
         FigureRow(
           name: '${widget.files.length} files, including $first',
-          trailing: Icon(
-            _open ? Icons.expand_less : Icons.expand_more,
-            size: 15,
-            color: Palette.textMuted,
-          ),
+          trailing: Icon(_open ? Icons.expand_less : Icons.expand_more, size: 15, color: Palette.textMuted),
           onTap: () => setState(() => _open = !_open),
         ),
         if (_open)
@@ -444,10 +464,9 @@ class _FileDetail extends StatelessWidget {
     final absolute = '${code.projectPath}/${file.path}';
     final cycle = code.cycles.where((c) => c.contains(file.path)).firstOrNull;
     List<Widget> links(List<String> paths, String none) => [
-          if (paths.isEmpty) _None(none),
-          for (final path in paths)
-            FigureRow(name: path, mono: true, onTap: () => onOpen(path)),
-        ];
+      if (paths.isEmpty) _None(none),
+      for (final path in paths) FigureRow(name: path, mono: true, onTap: () => onOpen(path)),
+    ];
     return ListView(
       children: [
         SectionCard(
@@ -473,7 +492,7 @@ class _FileDetail extends StatelessWidget {
               ),
               SelectableText(
                 file.path,
-                style: const TextStyle(fontSize: 11.5, color: Palette.textMuted),
+                style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -482,10 +501,8 @@ class _FileDetail extends StatelessWidget {
                 children: [
                   StatusChip(label: '${formatCount(file.lines)} lines', color: Palette.textSecondary),
                   StatusChip(label: formatBytes(file.bytes), color: Palette.textSecondary),
-                  if (file.hasMain)
-                    const StatusChip(label: 'Entry point', color: Palette.accent),
-                  if (file.generated)
-                    const StatusChip(label: 'Generated', color: Palette.purple),
+                  if (file.hasMain) const StatusChip(label: 'Entry point', color: Palette.accent),
+                  if (file.generated) const StatusChip(label: 'Generated', color: Palette.purple),
                   if (code.unused.contains(file.path))
                     const StatusChip(label: 'Possibly unused', color: Palette.warning),
                   if (cycle != null)
@@ -502,7 +519,7 @@ class _FileDetail extends StatelessWidget {
                       final messenger = ScaffoldMessenger.of(context);
                       final error = await controller.openProjectInIde(file: absolute);
                       if (error != null) {
-                        messenger.showSnackBar(SnackBar(content: Text(error)));
+                        showNoticeOn(messenger, error, error: true);
                       }
                     },
                     icon: const Icon(Icons.open_in_new, size: 15),

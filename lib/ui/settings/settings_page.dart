@@ -2,115 +2,209 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../models/app_state.dart';
+import '../../models/project_config.dart';
 import '../../services/build_scheduler.dart';
+import '../shell_nav.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_widgets.dart';
+import '../widgets/notice.dart';
+import '../widgets/page_scaffold.dart';
+import '../widgets/pressable.dart';
+import '../widgets/segment_bar.dart';
 import 'credentials_cards.dart';
 import 'env_editor.dart';
 import 'uninstall_card.dart';
 
 /// SET: environment mappings, Keychain credentials and general preferences.
-class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+/// One scrolling page with a list of its sections beside it.
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, this.target});
 
-  Widget _sectionTitle(BuildContext context, IconData icon, String title, String subtitle) {
+  /// The section another page asked for.
+  final SettingsTarget? target;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  static const Map<SettingsSection, (IconData, String, String)> _sections = {
+    SettingsSection.environments: (
+      Icons.layers_outlined,
+      'Environments',
+      'The flavor, entry point and Play track of each environment. Your project files are not changed.',
+    ),
+    SettingsSection.credentials: (
+      Icons.key,
+      'Credentials',
+      'Kept in the macOS Keychain, never in logs or in Flautima’s own files.',
+    ),
+    SettingsSection.general: (Icons.tune, 'General', 'For all projects.'),
+    SettingsSection.uninstall: (
+      Icons.delete_forever_outlined,
+      'Uninstall',
+      'Remove Flautima and everything it stored on this Mac. Your projects are never touched.',
+    ),
+  };
+
+  final Map<SettingsSection, GlobalKey> _keys = {
+    for (final section in SettingsSection.values) section: GlobalKey(),
+  };
+  String? _envId;
+
+  @override
+  void initState() {
+    super.initState();
+    _goToTarget();
+  }
+
+  @override
+  void didUpdateWidget(SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.target, oldWidget.target)) _goToTarget();
+  }
+
+  void _goToTarget() {
+    final section = widget.target?.section;
+    if (section == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _goTo(section));
+  }
+
+  void _goTo(SettingsSection section) {
+    final target = _keys[section]!.currentContext;
+    if (!mounted || target == null) return;
+    Scrollable.ensureVisible(target, duration: AppMotion.quick(context), curve: Curves.easeOut);
+  }
+
+  Widget _section(SettingsSection section, List<Widget> children) {
+    final (icon, title, subtitle) = _sections[section]!;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10, top: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      key: _keys[section],
+      padding: const EdgeInsets.only(bottom: AppSpace.xxl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: Icon(icon, size: 17, color: Palette.accent)),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(fontSize: 12, color: Palette.textMuted, height: 1.4),
-                ),
-              ],
-            ),
+          Row(
+            children: [
+              Icon(icon, size: 18, color: Palette.accent),
+              const SizedBox(width: AppSpace.sm),
+              Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+            ],
           ),
+          Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: AppSpace.md),
+          ...children,
         ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final controller = AppScope.of(context);
-    final project = controller.activeProject;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
-          child: Text('Settings', style: Theme.of(context).textTheme.titleLarge),
-        ),
-        Expanded(
-          child: Scrollbar(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (project == null)
-                    const EmptyHint(
-                      icon: Icons.tune,
-                      title: 'No project selected',
-                      message: 'Add a Flutter project to configure its environments and credentials.',
-                    )
-                  else ...[
-                    _sectionTitle(
-                      context,
-                      Icons.layers_outlined,
-                      'Environments',
-                      'Map each environment to a flavor, entry point and Play track. Stored in state.json — no project files are touched.',
-                    ),
-                    for (final env in project.environments)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: EnvEditorCard(
-                          key: ValueKey('${project.id}-${env.id}'),
-                          env: env,
-                          project: project,
+  Widget _nav(bool hasProject) {
+    return SizedBox(
+      width: 176,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in _sections.entries)
+            if (hasProject || entry.key == SettingsSection.uninstall)
+              Pressable(
+                onTap: () => _goTo(entry.key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
+                  child: Row(
+                    children: [
+                      Icon(entry.value.$1, size: 16, color: Palette.textSecondary),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Text(
+                          entry.value.$2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: AppText.body),
                         ),
                       ),
-                    const SizedBox(height: 18),
-                    _sectionTitle(
-                      context,
-                      Icons.key,
-                      'Credentials',
-                      'Secrets live in the macOS Keychain and are never exported with logs or state.',
-                    ),
-                    const PlayCredentialsCard(),
-                    const SizedBox(height: 12),
-                    const AscCredentialsCard(),
-                    const SizedBox(height: 12),
-                    const FirebaseCredentialsCard(),
-                    const SizedBox(height: 18),
-                    _sectionTitle(context, Icons.tune, 'General', 'App-wide preferences.'),
-                    const _GeneralCard(),
-                  ],
-                  const SizedBox(height: 26),
-                  _sectionTitle(
-                    context,
-                    Icons.delete_forever_outlined,
-                    'Uninstall',
-                    'Remove Flautima and everything it stored on this Mac. Your projects are never touched.',
+                    ],
                   ),
-                  const UninstallCard(),
-                ],
+                ),
               ),
-            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _environments(ProjectConfig project) {
+    final selected = project.environments.any((env) => env.id == _envId)
+        ? _envId!
+        : AppScope.of(context).activeEnvironment?.id ?? '';
+    return [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: SegmentBar<String>(
+          value: selected,
+          onChanged: (id) => setState(() => _envId = id),
+          options: [for (final env in project.environments) SegmentOption(value: env.id, label: env.label)],
+        ),
+      ),
+      const SizedBox(height: AppSpace.sm),
+      // All stay alive, so switching keeps edits that are not saved yet.
+      for (final env in project.environments)
+        Offstage(
+          key: ValueKey('${project.id}-${env.id}'),
+          offstage: env.id != selected,
+          child: ExcludeFocus(
+            excluding: env.id != selected,
+            child: EnvEditorCard(env: env, project: project),
           ),
         ),
-      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final project = AppScope.of(context).activeProject;
+    return PageScaffold(
+      title: 'Settings',
+      subtitle: project == null ? null : 'For ${project.name}',
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (constraints.maxWidth >= 840)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpace.md),
+                child: FocusTraversalGroup(child: _nav(project != null)),
+              ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(AppSpace.xl, 0, AppSpace.xl, AppSpace.xl),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (project == null)
+                      const EmptyHint(
+                        icon: Icons.tune,
+                        title: 'No project selected',
+                        message: 'Add a Flutter project to configure its environments and credentials.',
+                      )
+                    else ...[
+                      _section(SettingsSection.environments, _environments(project)),
+                      _section(SettingsSection.credentials, [
+                        PlayCredentialsCard(key: ValueKey('play-${project.id}')),
+                        const SizedBox(height: AppSpace.sm),
+                        AscCredentialsCard(key: ValueKey('asc-${project.id}')),
+                        const SizedBox(height: AppSpace.sm),
+                        FirebaseCredentialsCard(key: ValueKey('firebase-${project.id}')),
+                      ]),
+                      _section(SettingsSection.general, const [_GeneralCard()]),
+                    ],
+                    _section(SettingsSection.uninstall, const [UninstallCard()]),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -167,9 +261,7 @@ class _GeneralCardState extends State<_GeneralCard> {
                   final value = _ide.text.trim().isEmpty ? 'code' : _ide.text.trim();
                   await controller.setSetting(SettingKeys.ideCommand, value);
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('IDE command set to "$value".')),
-                  );
+                  showNotice(context, 'IDE command set to "$value".');
                 },
                 child: const Text('Save'),
               ),
@@ -178,7 +270,7 @@ class _GeneralCardState extends State<_GeneralCard> {
           const SizedBox(height: 6),
           const Text(
             'The command Flautima launches with the project path as its argument.',
-            style: TextStyle(fontSize: 11.5, color: Palette.textMuted),
+            style: TextStyle(fontSize: AppText.small, color: Palette.textMuted),
           ),
           const SizedBox(height: 14),
           const FieldLabel('Parallel builds'),

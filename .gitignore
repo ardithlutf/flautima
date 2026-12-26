@@ -46,3 +46,6 @@ app.*.map.json
 
 # FVM SDK link (the pin itself lives in .fvmrc)
 .fvm/
+
+# graphify knowledge graph (generated)
+graphify-out/

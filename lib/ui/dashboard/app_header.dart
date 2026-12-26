@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../services/project_inspector.dart';
-import '../../util/format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/notice.dart';
+import '../widgets/pressable.dart';
 import 'version_dialog.dart';
 
 /// DSH-1/DSH-6: project identity line with pubspec version, FVM and git badges.
@@ -66,9 +67,9 @@ class AppHeader extends StatelessWidget {
           height: 46,
           decoration: BoxDecoration(
             gradient: const LinearGradient(colors: [Palette.accent, Palette.accentDeep]),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
           ),
-          child: const Icon(Icons.flutter_dash, size: 26, color: Color(0xFF04202F)),
+          child: const Icon(Icons.flutter_dash, size: 26, color: Palette.onAccent),
         ),
         const SizedBox(width: 14),
         Expanded(
@@ -86,8 +87,9 @@ class AppHeader extends StatelessWidget {
                   ),
                   if (pubspec != null) ...[
                     const SizedBox(width: 10),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(999),
+                    Pressable(
+                      radius: AppRadius.full,
+                      tooltip: 'Edit app version',
                       onTap: controller.hasPendingRunFor(project.id)
                           ? null
                           : () => showVersionDialog(
@@ -99,7 +101,6 @@ class AppHeader extends StatelessWidget {
                         label: 'v${pubspec.displayVersion}',
                         color: Palette.accent,
                         icon: Icons.edit_outlined,
-                        tooltip: 'Edit app version',
                       ),
                     ),
                   ],
@@ -109,7 +110,7 @@ class AppHeader extends StatelessWidget {
               Text(
                 project.path,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: Palette.textMuted),
+                style: const TextStyle(fontSize: AppText.small, color: Palette.textMuted),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -130,19 +131,11 @@ class AppHeader extends StatelessWidget {
                       )
                     else
                       const StatusChip(label: 'Clean tree', color: Palette.success, icon: Icons.check_circle_outline),
-                    if (git.hasRemote)
-                      const StatusChip(label: 'origin set', color: Palette.textSecondary, icon: Icons.cloud_outlined)
-                    else
+                    if (!git.hasRemote)
                       const StatusChip(
                           label: 'No origin remote', color: Palette.warning, icon: Icons.cloud_off_outlined),
                   ],
                   _fvmChip(inspection?.fvm),
-                  if (inspection != null)
-                    StatusChip(
-                      label: 'checked ${relativeTime(inspection.inspectedAt)}',
-                      color: Palette.textMuted,
-                      icon: Icons.sync,
-                    ),
                 ],
               ),
             ],
@@ -152,25 +145,22 @@ class AppHeader extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            OutlinedButton.icon(
-              onPressed: controller.inspecting ? null : () => controller.refreshInspection(force: true),
-              icon: controller.inspecting
-                  ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.refresh, size: 15),
-              label: const Text('Refresh'),
+            IconAction(
+              icon: controller.inspecting ? Icons.hourglass_empty : Icons.refresh,
+              tooltip: controller.inspecting ? 'Refreshing…' : 'Refresh project  ⌘R',
+              onTap: controller.inspecting ? null : () => controller.refreshInspection(force: true),
             ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: () => controller.revealPath(project.path),
-              icon: const Icon(Icons.folder_open_outlined, size: 15),
-              label: const Text('Reveal'),
+            IconAction(
+              icon: Icons.folder_open_outlined,
+              tooltip: 'Show project in Finder',
+              onTap: () => controller.revealPath(project.path),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: AppSpace.sm),
             OutlinedButton.icon(
               onPressed: () async {
                 final error = await controller.openProjectInIde();
                 if (error != null && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+                  showNotice(context, error, error: true);
                 }
               },
               icon: const Icon(Icons.code, size: 15),

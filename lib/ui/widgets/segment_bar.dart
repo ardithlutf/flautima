@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
+import 'pressable.dart';
 
 class SegmentOption<T> {
   const SegmentOption({required this.value, required this.label, this.icon});
@@ -31,7 +32,7 @@ class SegmentBar<T> extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Palette.bg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: Palette.border),
       ),
       child: Row(
@@ -40,35 +41,33 @@ class SegmentBar<T> extends StatelessWidget {
           for (final option in options)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 1),
-              child: Material(
-                color: option.value == value ? Palette.accent.withValues(alpha: 0.16) : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-                child: InkWell(
-                  onTap: enabled ? () => onChanged(option.value) : null,
-                  borderRadius: BorderRadius.circular(7),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (option.icon != null) ...[
-                          Icon(
-                            option.icon,
-                            size: 14,
-                            color: option.value == value ? Palette.accent : Palette.textSecondary,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          option.label,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: option.value == value ? FontWeight.w700 : FontWeight.w500,
-                            color: option.value == value ? Palette.accent : Palette.textSecondary,
-                          ),
+              child: Pressable(
+                exclusive: true,
+                color: option.value == value ? Palette.accent.withValues(alpha: 0.16) : Palette.none,
+                selected: option.value == value,
+                onTap: enabled ? () => onChanged(option.value) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (option.icon != null) ...[
+                        Icon(
+                          option.icon,
+                          size: 14,
+                          color: option.value == value ? Palette.accent : Palette.textSecondary,
                         ),
+                        const SizedBox(width: 6),
                       ],
-                    ),
+                      Text(
+                        option.label,
+                        style: TextStyle(
+                          fontSize: AppText.body,
+                          fontWeight: option.value == value ? FontWeight.w700 : FontWeight.w500,
+                          color: option.value == value ? Palette.accent : Palette.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
