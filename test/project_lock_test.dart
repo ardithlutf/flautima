@@ -91,4 +91,11 @@ void main() {
     expect(file.existsSync(), isTrue);
     expect(jsonDecode(file.readAsStringSync())['owner'], 'other');
   });
+
+  test('many callers at once get exactly one holder', () async {
+    final results = await Future.wait([
+      for (var i = 0; i < 25; i++) ProjectLock.tryAcquire('p1', owner: 'caller $i', locksDir: locksDir),
+    ]);
+    expect(results.whereType<ProjectLock>(), hasLength(1));
+  });
 }

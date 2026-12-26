@@ -212,20 +212,21 @@ class ProjectInspector {
   static Future<ProjectInspection> inspect(
     ProjectConfig project, {
     int graphLimit = defaultGraphLimit,
+    Future<FvmInfo>? fvm,
   }) async {
     final pubspecFuture = readPubspec(project.path);
-    final fvmFuture = inspectFvm(project.path);
+    final fvmFuture = fvm ?? inspectFvm(project.path);
     final gitFuture = GitService.inspect(project.path);
     final graphFuture = GitService.graph(project.path, limit: graphLimit);
 
     final pubspec = await pubspecFuture;
-    final fvm = await fvmFuture;
+    final fvmInfo = await fvmFuture;
     final git = await gitFuture;
     final graph = await graphFuture;
     return ProjectInspection(
       projectPath: project.path,
       pubspec: pubspec,
-      fvm: fvm,
+      fvm: fvmInfo,
       git: git,
       graph: graph,
       inspectedAt: DateTime.now(),

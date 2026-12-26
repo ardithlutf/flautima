@@ -27,12 +27,14 @@ class RunKind {
 }
 
 class RunStatus {
+  /// Waiting for a build slot; never written to the history.
+  static const String queued = 'queued';
   static const String running = 'running';
   static const String success = 'success';
   static const String failed = 'failed';
   static const String cancelled = 'cancelled';
 
-  static bool isTerminal(String status) => status != running;
+  static bool isTerminal(String status) => status != running && status != queued;
 }
 
 /// Metadata for a build/upload run, linked to its log file and artifacts.

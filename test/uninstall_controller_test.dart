@@ -111,13 +111,13 @@ void main() {
   test('refuses to uninstall while a build or upload is running', () async {
     final controller = buildController();
     await StateStore(rootPath: AppPaths.appSupport).save(controller.state);
-    controller.activeRun = ActiveRun(
+    controller.runs.add(ActiveRun(
       id: 'run-1',
       title: 'Build APK',
       kind: RunKind.apk,
       status: RunStatus.running,
       startedAt: DateTime.now(),
-    );
+    ));
 
     final blocked = await controller.uninstallFlautima();
     expect(blocked.ok, isFalse);
@@ -126,7 +126,7 @@ void main() {
     expect(Directory(AppPaths.appSupport).existsSync(), isTrue);
 
     // Once the run finishes the uninstall goes through.
-    controller.activeRun!.status = RunStatus.success;
+    controller.runs.single.status = RunStatus.success;
     final report = await controller.uninstallFlautima();
     expect(report.ok, isTrue);
     expect(controller.state.projects, isEmpty);

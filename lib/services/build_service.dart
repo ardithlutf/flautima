@@ -25,6 +25,7 @@ typedef LogSink = void Function(LogLine line);
 class RunControl {
   bool _cancelled = false;
   ProcessHandle? _current;
+  final List<void Function()> _listeners = [];
 
   bool get cancelled => _cancelled;
 
@@ -33,9 +34,23 @@ class RunControl {
     if (_cancelled) handle.cancel();
   }
 
+  /// Calls [listener] on cancellation, at once if already cancelled.
+  void onCancel(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
   void cancel() {
     _cancelled = true;
     _current?.cancel();
+    final listeners = List.of(_listeners);
+    _listeners.clear();
+    for (final listener in listeners) {
+      listener();
+    }
   }
 }
 
@@ -126,6 +141,26 @@ class BuildService {
 
   final CredentialService credentials;
 
+  /// Lets Gradle daemons exit after 15 idle minutes instead of 3 hours, so
+  /// parallel builds do not keep their memory all day. An idle timeout set in
+  /// the user's own `gradle.properties` is respected.
+  static Future<Map<String, String>?> gradleEnvironment(String projectPath) async {
+    for (final path in [
+      '$projectPath/android/gradle.properties',
+      '${AppPaths.home}/.gradle/gradle.properties',
+    ]) {
+      try {
+        final file = File(path);
+        if (await file.exists() &&
+            (await file.readAsString()).contains('org.gradle.daemon.idletimeout')) {
+          return null;
+        }
+      } catch (_) {}
+    }
+    final current = (await ShellEnvironment.resolve())['GRADLE_OPTS'] ?? '';
+    return {'GRADLE_OPTS': '$current -Dorg.gradle.daemon.idletimeout=900000'.trim()};
+  }
+
   Future<bool> _useFvm(ProjectConfig project) async {
     final fvmAvailable = await ShellEnvironment.findExecutable('fvm') != null;
     return CommandBuilder.useFvmFor(project, fvmAvailable: fvmAvailable);
@@ -184,7 +219,11 @@ class BuildService {
       options: options,
       useFvm: useFvm,
     );
-    final outcome = await pipeline.exec(spec, timeout: const Duration(minutes: 60));
+    final outcome = await pipeline.exec(
+      spec,
+      timeout: const Duration(minutes: 60),
+      environment: await gradleEnvironment(project.path),
+    );
     final artifacts =
         outcome.success ? await Artifacts.apk(project.path, since: startedAt) : <String>[];
     if (outcome.success && artifacts.isEmpty) {
@@ -244,7 +283,11 @@ class BuildService {
       options: options,
       useFvm: useFvm,
     );
-    final buildOutcome = await pipeline.exec(buildSpec, timeout: const Duration(minutes: 60));
+    final buildOutcome = await pipeline.exec(
+      buildSpec,
+      timeout: const Duration(minutes: 60),
+      environment: await gradleEnvironment(project.path),
+    );
     if (!buildOutcome.success) return _finish(buildOutcome, const [], stopwatch, pipeline);
 
     final aab = await Artifacts.bundle(project.path, since: startedAt);
@@ -495,8 +538,11 @@ class BuildService {
         useFvm: useFvm,
       );
     }
-    final buildOutcome =
-        await pipeline.exec(buildSpec, timeout: Duration(minutes: release.isIos ? 90 : 60));
+    final buildOutcome = await pipeline.exec(
+      buildSpec,
+      timeout: Duration(minutes: release.isIos ? 90 : 60),
+      environment: release.isIos ? null : await gradleEnvironment(project.path),
+    );
     if (!buildOutcome.success) return _finish(buildOutcome, const [], stopwatch, pipeline);
 
     final String? artifact;

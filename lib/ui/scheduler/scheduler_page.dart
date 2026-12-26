@@ -276,7 +276,7 @@ class _JobCard extends StatelessWidget {
           Row(
             children: [
               FilledButton.icon(
-                onPressed: controller.isRunning ? null : () => controller.runJobNow(job),
+                onPressed: controller.isJobPending(job.id) ? null : () => controller.runJobNow(job),
                 icon: const Icon(Icons.play_arrow_rounded, size: 16),
                 label: const Text('Run now'),
               ),

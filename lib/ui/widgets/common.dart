@@ -64,6 +64,8 @@ class RunStatusChip extends StatelessWidget {
         return const StatusChip(label: 'Failed', color: Palette.danger, icon: Icons.error_outline);
       case RunStatus.cancelled:
         return const StatusChip(label: 'Cancelled', color: Palette.warning, icon: Icons.block);
+      case RunStatus.queued:
+        return const StatusChip(label: 'Queued', color: Palette.textMuted, icon: Icons.hourglass_empty);
       case RunStatus.running:
         return const StatusChip(label: 'Running', color: Palette.accent, icon: Icons.autorenew);
       default:

@@ -8,6 +8,9 @@ class SettingKeys {
   static const String ideCommand = 'ideCommand';
   static const String keepAwakeDuringJobs = 'keepAwakeDuringJobs';
   static const String gitGraphLimit = 'gitGraphLimit';
+  static const String maxParallelBuilds = 'maxParallelBuilds';
+  static const String oneBuildOnBattery = 'oneBuildOnBattery';
+  static const String logPanelHeight = 'logPanelHeight';
 
   static String lastBuildOptions(String projectId) => 'lastBuildOptions.$projectId';
   static String firebaseRelease(String projectId, String envId) =>

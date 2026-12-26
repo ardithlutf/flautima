@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../core/app_controller.dart';
 import '../../models/build_options.dart';
+import '../../models/build_record.dart';
 import '../../models/firebase_release.dart';
 import '../../models/models.dart';
 import '../scheduler/job_dialog.dart';
@@ -167,7 +168,9 @@ class _QuickActionsState extends State<QuickActions> {
     final track = _currentTrack(controller);
     final firebasePlatform = _currentFirebasePlatform(controller);
     final blocking = controller.environmentHasBlockingIssues(env, project);
-    final canRun = !controller.isRunning && !blocking;
+    // Other builds queue or run alongside; only the identical one is blocked.
+    bool canRun(String kind, {String variant = ''}) =>
+        !blocking && !controller.isPending(project.id, env.id, kind, variant: variant);
     final activeJobs = controller.state.jobsFor(project.id).where((job) => job.enabled).length;
 
     return Column(
@@ -203,7 +206,7 @@ class _QuickActionsState extends State<QuickActions> {
                         children: [
                           Expanded(
                             child: FilledButton.icon(
-                              onPressed: canRun ? () => _startApk(controller, options) : null,
+                              onPressed: canRun(RunKind.apk) ? () => _startApk(controller, options) : null,
                               icon: const Icon(Icons.download_rounded, size: 16),
                               label: const Text('Build APK'),
                             ),
@@ -245,7 +248,7 @@ class _QuickActionsState extends State<QuickActions> {
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          onPressed: canRun ? () => _startAndroid(controller) : null,
+                          onPressed: canRun(RunKind.androidUpload) ? () => _startAndroid(controller) : null,
                           icon: const Icon(Icons.rocket_launch_outlined, size: 16),
                           label: Text('Upload to ${PlayTrack.label(track)}'),
                         ),
@@ -263,7 +266,7 @@ class _QuickActionsState extends State<QuickActions> {
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          onPressed: canRun ? () => _startIos(controller) : null,
+                          onPressed: canRun(RunKind.iosUpload) ? () => _startIos(controller) : null,
                           icon: const Icon(Icons.upload_outlined, size: 16),
                           label: const Text('Upload to TestFlight'),
                         ),
@@ -294,7 +297,9 @@ class _QuickActionsState extends State<QuickActions> {
                         width: double.infinity,
                         child: FilledButton.icon(
                           onPressed:
-                              canRun ? () => _startFirebase(controller, firebasePlatform) : null,
+                              canRun(RunKind.firebaseUpload, variant: firebasePlatform)
+                                  ? () => _startFirebase(controller, firebasePlatform)
+                                  : null,
                           icon: const Icon(Icons.send_outlined, size: 16),
                           label: const Text('Distribute to testers…'),
                         ),

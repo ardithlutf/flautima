@@ -78,13 +78,15 @@ wizard with a Cancel button.
 | What | Location |
 | --- | --- |
 | State | `~/Library/Application Support/Flautima/state.json` (atomic tmp + rename; unreadable state is backed up to `state.json.corrupt` and replaced with defaults) |
-| Locks | `~/Library/Application Support/Flautima/locks/<projectId>.lock` and `…/state.lock` |
+| Locks | `~/Library/Application Support/Flautima/locks/` (`<projectId>`, `state`, `build-slot-<n>` and `ws-<projectId>-<n>`) |
+| Temporary project copies | `~/Library/Caches/com.flautima.app/workspaces/` |
 | Build logs | `~/Library/Logs/Flautima/builds/<runId>.log` |
 | Job logs | `~/Library/Logs/Flautima/jobs/<jobId>/<YYYYMMDD-HHMMSS>.log` (newest 30 kept) + `launchd.out.log` captured by launchd |
 | LaunchAgents | `~/Library/LaunchAgents/com.flautima.job.<jobId>.plist` |
 
-State mutations are serialised with a `state` lock; a per-project lock prevents a
-dashboard build and a background job from using `build/` at the same time. Locks
+State mutations are serialised with a `state` lock; a per-project lock ensures only
+one build at a time uses a project's `build/` (others use a copy, see
+[Parallel builds](#parallel-builds)). Locks
 record their pid and are considered stale (and reclaimed) when that pid is gone or
 the lock file is unreadable.
 
@@ -151,8 +153,34 @@ values and `password=`, `token:`, `api_key=`-style patterns with `••••�
   recorded in **Build History** with status, exit code, duration, artifacts and a
   replayable log (`meta.error` / `meta.suggestion` hold the mapped failure hint).
 - Runs can be cancelled: the child process gets `SIGTERM`, then `SIGKILL` after 5s,
-  and its children are cleaned up via `pkill -P`. `caffeinate -i -m -s` is active
-  while a build or job runs.
+  and its children are cleaned up via `pkill -P`.
+- While anything builds, one shared `caffeinate -i -s -w <pid>` stops idle sleep.
+  It ends with Flautima, even after a crash.
+- Gradle daemons started by Flautima exit after 15 idle minutes, unless your
+  `gradle.properties` sets `org.gradle.daemon.idletimeout`.
+
+## Parallel builds
+
+Several builds can run at once: different build types or environments of one
+project, or different projects. Each has its own tab in the log drawer.
+
+- **Limit** – 2 at a time by default, 1–4 under Settings → General. Further builds
+  queue and start in order. The limit also covers scheduled jobs.
+- **On battery** – one build at a time unless you turn that off. Running builds are
+  never stopped.
+- **Same project** – the first build uses the project folder. Any other build of
+  that project runs in a temporary copy under
+  `~/Library/Caches/com.flautima.app/workspaces/`, cloned with `cp -c` so it is
+  quick and includes uncommitted and git-ignored files. Build output folders and
+  tool caches are not copied, so **a copied build starts cold and is slower**.
+- **Output of a copied build** – APK, AAB, IPA, R8 mapping, debug symbols and the
+  `.xcarchive` are moved to `<project>/build/flautima/<runId>/` before the copy is
+  deleted. They pile up there until you delete them or run `flutter clean`.
+- **Projects that are not copied** – pub workspace members, and projects with path
+  dependencies two or more folders up. Their builds wait for the project folder.
+
+Two builds uploading the same app with the same build number can still be rejected
+by the store. Queued builds are dropped if Flautima quits.
 
 ## Scheduled jobs (launchd)
 
@@ -213,13 +241,15 @@ FLAUTIMA_JOB_ID=<jobId> build/macos/Build/Products/Release/Flautima.app/Contents
   the App Store Connect API and explains a rejection.
 - **General** – the IDE command used by *Open in IDE* (for example
   `code`, `idea`, `open -a "Android Studio"`), git graph depth
-  (`SettingKeys.gitGraphLimit`), and keep-awake during jobs.
+  (`SettingKeys.gitGraphLimit`), parallel builds, one build at a time on battery,
+  and keep-awake during builds.
 - **Uninstall** – the danger zone that removes Flautima and all its data from the
   Mac; see [Uninstall (in-app)](#uninstall-in-app).
 
 Logs are never shown unmasked: the UI consumes the same masked stream that is
-written to disk. The log drawer can follow a live run, replay a finished one, or
-open the underlying log file in the default editor.
+written to disk. The log drawer follows a live run until you scroll up, replays a
+finished one, or opens the underlying log file in the default editor. Drag its top
+edge to resize it; double-click the edge to reset.
 
 ## Uninstall (in-app)
 
@@ -260,16 +290,20 @@ lib/
     app_controller.dart    ChangeNotifier: state, onboarding, builds, scheduler
     app_paths.dart         single source of truth for filesystem locations
     headless_runner.dart   launchd entry point
+    log_buffer.dart        one run's output, redrawn without rebuilding the app
   models/                  AppState, ProjectConfig, EnvironmentProfile,
                            BuildOptions, BuildRecord, ScheduledJob, Preflight
   services/
+    build_scheduler.dart   parallel build limit and queue
     build_service.dart     APK / AAB+Play / IPA+TestFlight / Firebase pipelines
+    build_workspace.dart   temporary project copies for parallel builds
     command_builder.dart   command argument vectors + artifact discovery
     credential_service.dart  Keychain-backed credentials + validation
     error_mapper.dart      maps tool output to friendly failure hints
     firebase_config.dart   Firebase app ids from the project's config files
     git_service.dart       status + `git log --graph` parsing
     job_runner.dart        shared by launchd and "Run now"
+    keep_awake.dart        shared caffeinate assertion
     keychain_service.dart  Security.framework channel + CLI fallback
     launchd_service.dart   plist generation, bootstrap/bootout
     log_service.dart       masked log files + rotation
@@ -295,9 +329,9 @@ macos/Runner/MainFlutterWindow.swift   native channel: directory/file pickers,
 - **`flutter`/`fvm` not found when launched from Finder** – GUI apps do not inherit
   `.zshrc`. Flautima probes your login shell (`zsh -ilc 'printf %s "$PATH"'`) once
   and merges Homebrew, `~/.pub-cache/bin`, `~/fvm/bin`, `~/.fvm/bin` and friends.
-- **A job reports "Project is busy"** – another build holds the per-project lock
-  (`~/Library/Application Support/Flautima/locks/<projectId>.lock`). The lock is
-  reclaimed automatically once its pid is gone.
+- **A job reports "Project is busy"** – it waited 25 minutes for a free slot or
+  folder. Locks in `~/Library/Application Support/Flautima/locks/` are reclaimed
+  automatically once their pid is gone.
 - **Xcode reports `MACOSX_DEPLOYMENT_TARGET`** – the project targets macOS 12.0; make
   sure `macos/Runner.xcodeproj/project.pbxproj` was not reverted to 10.15.
 - **Release/Profile builds are single-architecture (host arch)** – `macos/Runner/Configs/Release.xcconfig`

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../core/app_paths.dart';
 import '../models/models.dart';
+import '../util/mutex.dart';
 
 class ProjectLockException implements Exception {
   final String message;
@@ -48,6 +49,14 @@ class ProjectLock {
     return await _isAlive(info.pid) ? info : null;
   }
 
+  /// Takes the lock if it is free, without waiting.
+  static Future<ProjectLock?> tryAcquire(
+    String projectId, {
+    required String owner,
+    String? locksDir,
+  }) async =>
+      (await _attempt(lockFileFor(projectId, locksDir: locksDir), owner)).$1;
+
   /// Acquires the lock, waiting up to [wait] for a live holder to finish.
   /// With `wait == Duration.zero` a busy lock fails immediately.
   static Future<ProjectLock> acquire(
@@ -58,41 +67,20 @@ class ProjectLock {
     String? locksDir,
   }) async {
     final file = lockFileFor(projectId, locksDir: locksDir);
-    await file.parent.create(recursive: true);
-    final selfPid = pid;
     final deadline = DateTime.now().add(wait);
 
     while (true) {
-      final existing = await _read(file);
-      if (existing != null && await _isAlive(existing.pid)) {
-        if (wait == Duration.zero || DateTime.now().isAfter(deadline)) {
-          throw ProjectLockException(
-            'Another task is already running for this project (${existing.owner}, pid ${existing.pid}). '
-            'Wait for it to finish and try again.',
-          );
-        }
-        await Future<void>.delayed(poll);
-        continue;
-      }
-      // Missing, stale or corrupt lock: claim it atomically. Any file that is
-      // still here is dead (its pid is gone) or unreadable, so remove it first.
-      try {
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
-      try {
-        await file.create(exclusive: true);
-        await file.writeAsString(
-          jsonEncode({'pid': selfPid, 'owner': owner, 'acquiredAt': isoNow()}),
-          flush: true,
+      final (lock, holder) = await _attempt(file, owner);
+      if (lock != null) return lock;
+      if (wait == Duration.zero || DateTime.now().isAfter(deadline)) {
+        throw ProjectLockException(
+          holder == null
+              ? 'Could not acquire the project lock for $owner (busy).'
+              : 'Another task is already running for this project (${holder.owner}, pid ${holder.pid}). '
+                  'Wait for it to finish and try again.',
         );
-        return ProjectLock._(file, owner, selfPid);
-      } on FileSystemException {
-        // Lost a race with another process; loop and re-check.
-        if (DateTime.now().isAfter(deadline)) {
-          throw ProjectLockException('Could not acquire the project lock for $owner (busy).');
-        }
-        await Future<void>.delayed(poll);
       }
+      await Future<void>.delayed(poll);
     }
   }
 
@@ -100,12 +88,50 @@ class ProjectLock {
     if (_released) return;
     _released = true;
     try {
-      final current = await _read(_file);
-      if (current != null && current.pid == processId) {
-        await _file.delete();
-      }
+      // Nothing to guard, and no folder to recreate, once the file is gone.
+      if (!await _file.exists()) return;
+      await _guarded(_file.parent, () async {
+        final current = await _read(_file);
+        if (current != null && current.pid == processId) {
+          await _file.delete();
+        }
+      });
     } catch (_) {}
   }
+
+  static final Mutex _mutex = Mutex();
+
+  /// Makes checking and writing a lock file one step: the mutex covers this
+  /// process, the OS lock on `.guard` covers other Flautima processes.
+  static Future<T> _guarded<T>(Directory dir, Future<T> Function() body) => _mutex.run(() async {
+        await dir.create(recursive: true);
+        final guard = await File('${dir.path}/.guard').open(mode: FileMode.append);
+        try {
+          await guard.lock(FileLock.blockingExclusive);
+          return await body();
+        } finally {
+          await guard.close();
+        }
+      });
+
+  /// The new lock, or the live holder that prevented it.
+  static Future<(ProjectLock?, LockInfo?)> _attempt(File file, String owner) =>
+      _guarded(file.parent, () async {
+        final existing = await _read(file);
+        if (existing != null && await _isAlive(existing.pid)) return (null, existing);
+        // Missing, stale or corrupt lock: claim it.
+        try {
+          if (await file.exists()) await file.delete();
+          await file.create(exclusive: true);
+          await file.writeAsString(
+            jsonEncode({'pid': pid, 'owner': owner, 'acquiredAt': isoNow()}),
+            flush: true,
+          );
+        } on FileSystemException {
+          return (null, null);
+        }
+        return (ProjectLock._(file, owner, pid), null);
+      });
 
   static Future<LockInfo?> _read(File file) async {
     try {
@@ -122,6 +148,7 @@ class ProjectLock {
 
   static Future<bool> _isAlive(int processId) async {
     if (processId <= 0) return false;
+    if (processId == pid) return true;
     try {
       final result = await Process.run('/bin/ps', ['-p', '$processId', '-o', 'pid=']);
       return result.exitCode == 0 && result.stdout.toString().trim().isNotEmpty;

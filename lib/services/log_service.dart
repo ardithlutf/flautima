@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../core/app_paths.dart';
 
@@ -116,6 +117,10 @@ class LogService {
       return '';
     }
   }
+
+  /// [readLog] split into lines, off the UI thread.
+  static Future<List<String>> readLogLines(String path) =>
+      Isolate.run(() async => (await readLog(File(path))).split('\n'));
 
   static String fileStamp(DateTime timestamp) {
     final d = timestamp;

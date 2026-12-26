@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import '../models/app_state.dart';
 import '../models/build_record.dart';
 import '../models/environment_profile.dart';
@@ -7,15 +5,23 @@ import '../models/models.dart';
 import '../models/project_config.dart';
 import '../models/scheduled_job.dart';
 import '../util/format.dart';
+import 'build_scheduler.dart';
 import 'build_service.dart';
+import 'keep_awake.dart';
 import 'log_service.dart';
 import 'notification_service.dart';
 import 'process_runner.dart';
 import 'project_lock.dart';
 import 'state_store.dart';
 
+/// Applies a change to the state and persists it.
+typedef StateMutator = Future<void> Function(void Function(AppState state) mutate);
+
 /// Executes a scheduled APK job. Shared by the headless launchd entry point
 /// (`--flautima-job`) and the in-app "Run Now" button.
+///
+/// The app passes its own [mutate] so parallel runs edit one state, and its
+/// [scheduler] so they share one queue.
 class JobRunner {
   static Future<RunOutcome> run(
     String jobId, {
@@ -25,9 +31,18 @@ class JobRunner {
     bool notify = true,
     bool force = false,
     Duration lockWait = const Duration(minutes: 25),
+    BuildScheduler? scheduler,
+    BuildService? buildService,
+    KeepAwake? keepAwake,
+    String? recordId,
+    StateMutator? mutate,
+    AppState Function()? settings,
+    void Function(String logPath)? onStarted,
   }) async {
     final stateStore = store ?? StateStore();
     final state = await stateStore.load();
+    final update = mutate ?? (change) => _mutateState(stateStore, change);
+    AppState current() => settings?.call() ?? state;
 
     ScheduledJob? found;
     for (final candidate in state.jobs) {
@@ -81,7 +96,7 @@ class JobRunner {
             ? activeProject.environments.first
             : EnvironmentProfile.defaults().first);
 
-    final recordId = newId();
+    final runId = recordId ?? newId();
     final logSession = await LogService.createJobLog(job.id);
     final stopwatch = Stopwatch()..start();
 
@@ -94,49 +109,68 @@ class JobRunner {
     emit('▸ Project ${activeProject.name} · environment ${env.label} · ${job.describeSchedule()}');
     emit('▸ Build options: ${job.buildOptions.summary}');
 
-    await _mutateState(stateStore, (current) {
-      final index = current.jobs.indexWhere((j) => j.id == job.id);
-      if (index >= 0) {
-        current.jobs[index] = current.jobs[index].copyWith(
-          lastStatus: JobStatus.running,
-          lastRunAt: isoNow(),
+    var recorded = false;
+    Future<void> recordStart() async {
+      if (recorded) return;
+      recorded = true;
+      await update((state) {
+        final index = state.jobs.indexWhere((j) => j.id == job.id);
+        if (index >= 0) {
+          state.jobs[index] = state.jobs[index].copyWith(
+            lastStatus: JobStatus.running,
+            lastRunAt: isoNow(),
+          );
+        }
+        state.history.insert(
+          0,
+          BuildRecord(
+            id: runId,
+            projectId: activeProject.id,
+            environmentId: env.id,
+            kind: RunKind.scheduledJob,
+            title: 'Scheduled build · ${env.label}',
+            status: RunStatus.running,
+            startedAt: isoNow(),
+            logPath: logSession.file.path,
+          ),
         );
-      }
-      current.history.insert(
-        0,
-        BuildRecord(
-          id: recordId,
-          projectId: activeProject.id,
-          environmentId: env.id,
-          kind: RunKind.scheduledJob,
-          title: 'Scheduled build · ${env.label}',
-          status: RunStatus.running,
-          startedAt: isoNow(),
-          logPath: logSession.file.path,
-        ),
-      );
-      if (current.history.length > 200) {
-        current.history.removeRange(200, current.history.length);
-      }
-    });
+        if (state.history.length > 200) state.history.removeRange(200, state.history.length);
+      });
+    }
 
-    ProjectLock? lock;
-    Process? caffeinate;
+    BuildLease? lease;
+    Future<void> Function()? allowSleep;
     try {
       try {
-        lock = await ProjectLock.acquire(
-          activeProject.id,
+        lease = await (scheduler ?? BuildScheduler()).acquire(
+          project: activeProject,
           owner: 'Scheduled job (${env.label})',
-          wait: lockWait,
-          poll: const Duration(seconds: 5),
+          limit: () => current().settingInt(
+                SettingKeys.maxParallelBuilds,
+                fallback: BuildScheduler.defaultLimit,
+              ),
+          oneOnBattery: () => current().settingBool(SettingKeys.oneBuildOnBattery, fallback: true),
+          control: control,
+          onMessage: emit,
+          maxWait: lockWait,
+        );
+      } on BuildCancelled {
+        emit('⏹ Cancelled before it started.');
+        await logSession.close();
+        return RunOutcome(
+          success: false,
+          cancelled: true,
+          exitCode: -1,
+          duration: stopwatch.elapsed,
         );
       } on ProjectLockException catch (error) {
         emit('✗ ${error.message}');
         await logSession.close();
+        await recordStart();
         await _finalize(
-          stateStore,
+          update,
           job,
-          recordId,
+          runId,
           status: JobStatus.failed,
           exitCode: 1,
           durationMs: stopwatch.elapsedMilliseconds,
@@ -161,30 +195,33 @@ class JobRunner {
         );
       }
 
+      await recordStart();
+      onStarted?.call(logSession.file.path);
+
       // Keep the Mac awake for the duration of the build (PRD §2 hint).
-      if (Platform.isMacOS) {
-        try {
-          caffeinate = await Process.start('/usr/bin/caffeinate', ['-i', '-m', '-s']);
-        } catch (_) {}
+      if (current().settingBool(SettingKeys.keepAwakeDuringJobs, fallback: true)) {
+        allowSleep = (keepAwake ?? KeepAwake.shared).hold();
       }
 
-      final outcome = await BuildService().buildApk(
-        project: activeProject,
+      var outcome = await (buildService ?? BuildService()).buildApk(
+        project: lease.project,
         env: env,
         options: job.buildOptions,
         log: logSession,
         onLine: onLine,
         control: control,
       );
+      outcome = await lease.collect(outcome, runId: runId, options: job.buildOptions, log: emit);
+      await lease.release();
       await logSession.close();
 
       final status = outcome.cancelled
           ? JobStatus.cancelled
           : (outcome.success ? JobStatus.success : JobStatus.failed);
       await _finalize(
-        stateStore,
+        update,
         job,
-        recordId,
+        runId,
         status: status,
         exitCode: outcome.exitCode,
         durationMs: outcome.duration.inMilliseconds,
@@ -210,10 +247,11 @@ class JobRunner {
       try {
         await logSession.close();
       } catch (_) {}
+      await recordStart();
       await _finalize(
-        stateStore,
+        update,
         job,
-        recordId,
+        runId,
         status: JobStatus.failed,
         exitCode: 1,
         durationMs: stopwatch.elapsedMilliseconds,
@@ -237,13 +275,13 @@ class JobRunner {
         duration: stopwatch.elapsed,
       );
     } finally {
-      caffeinate?.kill();
-      await lock?.release();
+      await allowSleep?.call();
+      await lease?.release();
     }
   }
 
   static Future<void> _finalize(
-    StateStore store,
+    StateMutator update,
     ScheduledJob job,
     String recordId, {
     required String status,
@@ -254,7 +292,7 @@ class JobRunner {
     String? headline,
     String? suggestion,
   }) async {
-    await _mutateState(store, (state) {
+    await update((state) {
       final index = state.jobs.indexWhere((j) => j.id == job.id);
       if (index >= 0) {
         final current = state.jobs[index];

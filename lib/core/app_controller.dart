@@ -14,11 +14,14 @@ import '../models/preflight.dart';
 import '../models/project_config.dart';
 import '../models/scheduled_job.dart';
 import '../services/asc_verifier.dart';
+import '../services/build_scheduler.dart';
 import '../services/build_service.dart';
+import '../services/build_workspace.dart';
 import '../services/credential_service.dart';
 import '../services/firebase_config.dart';
 import '../services/git_service.dart';
 import '../services/job_runner.dart';
+import '../services/keep_awake.dart';
 import '../services/keychain_service.dart';
 import '../services/launchd_service.dart';
 import '../services/log_service.dart';
@@ -28,7 +31,6 @@ import '../services/preflight_service.dart';
 import '../services/process_runner.dart';
 import '../services/project_detector.dart';
 import '../services/project_inspector.dart';
-import '../services/project_lock.dart';
 import '../services/project_watcher.dart';
 import '../services/shell_env.dart';
 import '../services/state_store.dart';
@@ -36,6 +38,7 @@ import '../services/uninstall_service.dart';
 import '../services/version_service.dart';
 import '../util/format.dart';
 import 'app_paths.dart';
+import 'log_buffer.dart';
 
 class EnvIssue {
   final String message;
@@ -43,7 +46,7 @@ class EnvIssue {
   const EnvIssue(this.message, {this.blocking = false});
 }
 
-/// A currently displayed (or recently finished) run in the log drawer.
+/// A run shown in the log drawer: queued, running, finished or read from disk.
 class ActiveRun {
   ActiveRun({
     required this.id,
@@ -52,16 +55,34 @@ class ActiveRun {
     required this.status,
     required this.startedAt,
     this.environmentLabel = '',
+    this.projectId = '',
+    this.projectName = '',
+    this.environmentId = '',
+    this.variant = '',
+    this.jobId,
   });
 
   final String id;
   final String title;
   final String kind;
   String status;
-  final DateTime startedAt;
+
+  /// When it was queued, then when it actually started.
+  DateTime startedAt;
   DateTime? finishedAt;
   String environmentLabel;
-  final List<LogLine> lines = [];
+  final String projectId;
+  final String projectName;
+  final String environmentId;
+
+  /// Tells apart runs of one kind that may run together (Firebase platform).
+  final String variant;
+
+  /// The scheduled job behind a "Run Now".
+  final String? jobId;
+
+  final LogBuffer log = LogBuffer();
+  List<LogLine> get lines => log.lines;
   final List<String> artifacts = [];
   String? errorHeadline;
   String? errorSuggestion;
@@ -70,18 +91,38 @@ class ActiveRun {
   RunControl? control;
   bool fromHistory = false;
 
+  bool get isQueued => status == RunStatus.queued;
   bool get isRunning => status == RunStatus.running;
+
+  /// Queued or running.
+  bool get isPending => isQueued || isRunning;
 
   Duration get duration => (finishedAt ?? DateTime.now()).difference(startedAt);
 }
 
 class AppController extends ChangeNotifier {
-  AppController({StateStore? store, KeychainBackend? keychain, BuildService? buildService})
-      : store = store ?? StateStore() {
+  AppController({
+    StateStore? store,
+    KeychainBackend? keychain,
+    BuildService? buildService,
+    BuildScheduler? scheduler,
+    KeepAwake? keepAwake,
+    Future<FvmInfo> Function(String projectPath)? inspectFvm,
+    Future<void> Function(String title, String body)? notifier,
+  })  : store = store ?? StateStore(),
+        scheduler = scheduler ?? BuildScheduler(),
+        keepAwake = keepAwake ?? KeepAwake.shared,
+        _inspectFvm = inspectFvm ?? ProjectInspector.inspectFvm,
+        _notifier = notifier ?? NotificationService.notify {
     credentials = CredentialService(keychain: keychain);
     preflight = PreflightService(credentials: credentials);
     this.buildService = buildService ?? BuildService(credentials: credentials);
   }
+
+  final BuildScheduler scheduler;
+  final KeepAwake keepAwake;
+  final Future<FvmInfo> Function(String projectPath) _inspectFvm;
+  final Future<void> Function(String title, String body) _notifier;
 
   final StateStore store;
   late final CredentialService credentials;
@@ -97,6 +138,11 @@ class AppController extends ChangeNotifier {
   /// What the active project's own files say (ids, flavors, define keys).
   ProjectDetection? detection;
 
+  /// Queued, running and recently finished runs of this session.
+  final List<ActiveRun> runs = [];
+  static const int _keptFinishedRuns = 6;
+
+  /// The run shown in the log drawer: one of [runs], or a stored log.
   ActiveRun? activeRun;
   bool logDrawerOpen = false;
   Timer? _notifyTimer;
@@ -112,7 +158,21 @@ class AppController extends ChangeNotifier {
   bool hasFirebaseJson = false;
   final Set<String> keystorePasswordEnvs = {};
 
-  bool get isRunning => activeRun?.isRunning ?? false;
+  bool get hasPendingRuns => runs.any((run) => run.isPending);
+
+  bool hasPendingRunFor(String projectId) =>
+      runs.any((run) => run.isPending && run.projectId == projectId);
+
+  /// Whether this very build is already queued or running.
+  bool isPending(String projectId, String environmentId, String kind, {String variant = ''}) =>
+      runs.any((run) =>
+          run.isPending &&
+          run.projectId == projectId &&
+          run.environmentId == environmentId &&
+          run.kind == kind &&
+          run.variant == variant);
+
+  bool isJobPending(String jobId) => runs.any((run) => run.isPending && run.jobId == jobId);
 
   ProjectConfig? get activeProject => state.activeProject;
 
@@ -147,6 +207,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> _startupTasks() async {
+    await BuildWorkspace.sweep();
     await refreshCredentialPresence();
     if (activeProject != null) {
       await refreshInspection();
@@ -179,6 +240,7 @@ class AppController extends ChangeNotifier {
   /// Reloads state written by background jobs and refreshes the dashboard.
   Future<void> syncFromDisk() async {
     state = await store.load();
+    _issues.clear();
     await refreshCredentialPresence();
     if (activeProject != null) await refreshInspection();
     _notifyNow();
@@ -351,15 +413,15 @@ class AppController extends ChangeNotifier {
     while (inspecting) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    _issues.clear();
+    if (paths.any(ProjectWatcher.affectsFvm)) _fvmCache.remove(project.path);
     if (paths.any(ProjectWatcher.affectsDetection)) await syncDetected();
     final current = inspection;
     if (current == null || current.projectPath != project.path) {
       await refreshInspection();
       return;
     }
-    final fvm = paths.any(ProjectWatcher.affectsFvm)
-        ? await ProjectInspector.inspectFvm(project.path)
-        : current.fvm;
+    final fvm = paths.any(ProjectWatcher.affectsFvm) ? await _fvm(project.path) : current.fvm;
     final pubspec = await ProjectInspector.readPubspec(project.path);
     final git = await GitService.inspect(project.path);
     final limit = state.settingInt(SettingKeys.gitGraphLimit, fallback: 40);
@@ -382,12 +444,33 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _stopWatching();
     _notifyTimer?.cancel();
+    for (final run in runs) {
+      run.log.cancel();
+    }
     super.dispose();
   }
 
   // --------------------------------------------------------------- refresh
 
-  Future<void> refreshInspection() async {
+  final Map<String, FvmInfo> _fvmCache = {};
+
+  /// Asking FVM for the Flutter version takes seconds, so the answer is kept
+  /// until an FVM file changes or the user presses Refresh.
+  Future<FvmInfo> _fvm(String path) async {
+    final cached = _fvmCache[path];
+    if (cached != null && cached.pinnedVersion == await ProjectInspector.readPinnedVersion(path)) {
+      return cached;
+    }
+    final info = await _inspectFvm(path);
+    final failed = info.fvmInstalled && info.pinnedVersion != null && info.resolvedFlutterVersion == null;
+    if (!failed) _fvmCache[path] = info;
+    return info;
+  }
+
+  /// [force] also asks FVM again.
+  Future<void> refreshInspection({bool force = false}) async {
+    if (force) _fvmCache.remove(activeProject?.path);
+    _issues.clear();
     _watchActiveProject();
     await syncDetected();
     final project = activeProject;
@@ -396,7 +479,11 @@ class AppController extends ChangeNotifier {
     _notifySoon();
     try {
       final limit = state.settingInt(SettingKeys.gitGraphLimit, fallback: 40);
-      inspection = await ProjectInspector.inspect(project, graphLimit: limit.clamp(10, 100));
+      inspection = await ProjectInspector.inspect(
+        project,
+        graphLimit: limit.clamp(10, 100),
+        fvm: _fvm(project.path),
+      );
     } catch (_) {
       inspection = null;
     } finally {
@@ -409,7 +496,7 @@ class AppController extends ChangeNotifier {
   Future<String?> setAppVersion(String versionName, int buildNumber) async {
     final project = activeProject;
     if (project == null) return 'No active project.';
-    if (isRunning) return 'Wait for the running build or upload to finish.';
+    if (hasPendingRunFor(project.id)) return 'Wait for the running build or upload to finish.';
     try {
       VersionService.write(
         project.path,
@@ -456,6 +543,7 @@ class AppController extends ChangeNotifier {
         clearPinnedVersion: pinned == null,
       );
       detection = found;
+      _issues.clear();
       if (jsonEncode(updated.toJson()) != jsonEncode(current.toJson())) {
         state.projects[index] = updated;
         await _save();
@@ -466,8 +554,18 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Checked on every rebuild, so the file lookups are remembered until the
+  /// project is read again.
+  final Map<(EnvironmentProfile, ProjectDetection?, String), List<EnvIssue>> _issues = {};
+
   /// Validates environment mappings before enabling build buttons (DSH-4).
   List<EnvIssue> validateEnvironment(EnvironmentProfile env, ProjectConfig project) {
+    // The environment editor checks a new draft on every keystroke.
+    if (_issues.length > 32) _issues.clear();
+    return _issues.putIfAbsent((env, detection, project.path), () => _validate(env, project));
+  }
+
+  List<EnvIssue> _validate(EnvironmentProfile env, ProjectConfig project) {
     final issues = <EnvIssue>[];
     final flavor = env.flavor.trim();
     if (flavor.isNotEmpty && !RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(flavor)) {
@@ -654,31 +752,47 @@ class AppController extends ChangeNotifier {
   // ------------------------------------------------------------- build runs
 
   void _appendLine(ActiveRun run, String text, {String stream = 'system'}) {
-    if (run.lines.length > 4000) {
-      run.lines.removeRange(0, 1000);
-    }
-    run.lines.add(LogLine(text, stream: stream));
-    _notifySoon();
+    run.log.add(LogLine(text, stream: stream));
   }
 
+  /// Adds a queued run and brings it into view.
   ActiveRun _prepareRun({
-    required String id,
     required String title,
     required String kind,
+    required ProjectConfig project,
     required EnvironmentProfile env,
+    String variant = '',
+    String? jobId,
   }) {
     final run = ActiveRun(
-      id: id,
+      id: newId(),
       title: title,
       kind: kind,
-      status: RunStatus.running,
+      status: RunStatus.queued,
       startedAt: DateTime.now(),
       environmentLabel: env.label,
+      projectId: project.id,
+      projectName: project.name,
+      environmentId: env.id,
+      variant: variant,
+      jobId: jobId,
     );
     run.control = RunControl();
+    // Each finished run holds thousands of lines, so only a few are kept.
+    final finished = runs.where((r) => !r.isPending).toList();
+    for (var i = 0; i < finished.length - _keptFinishedRuns + 1; i++) {
+      runs.remove(finished[i]);
+    }
+    runs.add(run);
     activeRun = run;
     logDrawerOpen = true;
     return run;
+  }
+
+  void _markRunning(ActiveRun run) {
+    run.status = RunStatus.running;
+    run.startedAt = DateTime.now();
+    _notifyNow();
   }
 
   Future<void> _recordRunStart(ActiveRun run, ProjectConfig project, EnvironmentProfile env) async {
@@ -691,29 +805,29 @@ class AppController extends ChangeNotifier {
         kind: run.kind,
         title: run.title,
         status: RunStatus.running,
-        startedAt: isoNow(),
+        startedAt: run.startedAt.toUtc().toIso8601String(),
         logPath: run.logFile?.path,
       ),
     );
     if (state.history.length > 200) state.history.removeRange(200, state.history.length);
+    // Show it before the disk write, which may wait behind other runs.
+    _notifyNow();
     await _save();
   }
 
-  Future<void> _recordRunFinish(
-    ActiveRun run,
-    RunOutcome? outcome, {
-    String? failureHeadline,
-    String? failureSuggestion,
-    int? exitCode,
-  }) async {
+  void _finishRun(ActiveRun run, RunOutcome? outcome) {
     run.status = outcome?.status ?? RunStatus.failed;
     run.finishedAt = DateTime.now();
-    run.exitCode = outcome?.exitCode ?? exitCode;
+    run.exitCode = outcome?.exitCode;
     run.artifacts
       ..clear()
       ..addAll(outcome?.artifacts ?? const []);
-    run.errorHeadline = outcome?.errorHeadline ?? failureHeadline;
-    run.errorSuggestion = outcome?.errorSuggestion ?? failureSuggestion;
+    run.errorHeadline = outcome?.errorHeadline;
+    run.errorSuggestion = outcome?.errorSuggestion;
+    run.log.flush();
+  }
+
+  Future<void> _recordRunFinish(ActiveRun run) async {
     final index = state.history.indexWhere((r) => r.id == run.id);
     if (index >= 0) {
       final record = state.history[index];
@@ -731,8 +845,8 @@ class AppController extends ChangeNotifier {
         },
       );
     }
-    await _save();
     _notifyNow();
+    await _save();
   }
 
   Future<void> _notifyRunFinished(ActiveRun run) async {
@@ -743,18 +857,19 @@ class AppController extends ChangeNotifier {
     final body = succeeded
         ? 'Completed in ${formatDuration(run.duration)}'
         : (run.errorHeadline ?? 'Exit code ${run.exitCode ?? '?'}');
-    await NotificationService.notify(title, body);
+    await _notifier(title, body);
   }
 
-  Future<Process?> _startCaffeinate() async {
-    if (!Platform.isMacOS) return null;
+  Future<void> Function()? _holdAwake() {
     if (!state.settingBool(SettingKeys.keepAwakeDuringJobs, fallback: true)) return null;
-    try {
-      return await Process.start('/usr/bin/caffeinate', ['-i', '-m', '-s']);
-    } catch (_) {
-      return null;
-    }
+    return keepAwake.hold();
   }
+
+  int get parallelBuilds => state
+      .settingInt(SettingKeys.maxParallelBuilds, fallback: BuildScheduler.defaultLimit)
+      .clamp(1, BuildScheduler.maxSlots);
+
+  bool get oneBuildOnBattery => state.settingBool(SettingKeys.oneBuildOnBattery, fallback: true);
 
   Future<void> _launchRun({
     required ProjectConfig project,
@@ -762,51 +877,82 @@ class AppController extends ChangeNotifier {
     required String title,
     required String kind,
     required String lockOwner,
-    required Future<RunOutcome> Function(LogSession session, ActiveRun run) execute,
+    required BuildOptions options,
+    String variant = '',
+    required Future<RunOutcome> Function(LogSession session, ActiveRun run, ProjectConfig project)
+        execute,
   }) async {
-    final run = _prepareRun(id: newId(), title: title, kind: kind, env: env);
+    // Added before the first await, so a second click sees it.
+    final run = _prepareRun(title: title, kind: kind, project: project, env: env, variant: variant);
     _notifyNow();
-    final session = await LogService.createBuildLog(run.id);
-    run.logFile = session.file;
-    await _recordRunStart(run, project, env);
-
-    ProjectLock? lock;
-    Process? caffeinate;
+    final LogSession session;
     try {
-      lock = await ProjectLock.acquire(project.id, owner: lockOwner);
-      caffeinate = await _startCaffeinate();
-      final outcome = await execute(session, run);
-      await session.close();
-      await _recordRunFinish(run, outcome);
-      await _notifyRunFinished(run);
-      await refreshInspection();
-    } on ProjectLockException catch (error) {
-      session.write('✗ ${error.message}');
-      _appendLine(run, '✗ ${error.message}');
-      await session.close();
-      await _recordRunFinish(
-        run,
-        null,
-        failureHeadline: 'Project is busy',
-        failureSuggestion: error.message,
-        exitCode: 1,
-      );
-      await _notifyRunFinished(run);
+      session = await LogService.createBuildLog(run.id);
     } catch (error) {
-      session.write('✗ Unexpected error: $error');
-      _appendLine(run, '✗ Unexpected error: $error');
-      await session.close();
-      await _recordRunFinish(
-        run,
-        null,
-        failureHeadline: 'Unexpected error',
-        failureSuggestion: error.toString(),
-        exitCode: 1,
+      _finishRun(run, null);
+      run.errorHeadline = 'Could not create the log file';
+      run.errorSuggestion = error.toString();
+      _notifyNow();
+      return;
+    }
+    run.logFile = session.file;
+
+    void note(String text) {
+      session.write(text);
+      _appendLine(run, text);
+    }
+
+    var recorded = false;
+    BuildLease? lease;
+    Future<void> Function()? allowSleep;
+    RunOutcome? outcome;
+    try {
+      lease = await scheduler.acquire(
+        project: project,
+        owner: lockOwner,
+        limit: () => parallelBuilds,
+        oneOnBattery: () => oneBuildOnBattery,
+        control: run.control,
+        onMessage: note,
       );
-      await _notifyRunFinished(run);
+      _markRunning(run);
+      recorded = true;
+      await _recordRunStart(run, project, env);
+      allowSleep = _holdAwake();
+      outcome = await execute(session, run, lease.project);
+      outcome = await lease.collect(outcome, runId: run.id, options: options, log: note);
+    } on BuildCancelled {
+      note('⏹ Cancelled before it started.');
+      outcome = RunOutcome(success: false, cancelled: true, exitCode: -1, duration: Duration.zero);
+    } catch (error) {
+      note('✗ Unexpected error: $error');
+      outcome = RunOutcome(
+        success: false,
+        cancelled: false,
+        exitCode: 1,
+        errorHeadline: 'Unexpected error',
+        errorSuggestion: error.toString(),
+        duration: run.duration,
+      );
     } finally {
-      caffeinate?.kill();
-      await lock?.release();
+      await allowSleep?.call();
+      // Frees the slot for the next queued run.
+      await lease?.release();
+    }
+
+    await session.close();
+    _finishRun(run, outcome);
+    // A run cancelled while queued never started, so it has no history.
+    if (!recorded && run.status != RunStatus.cancelled) {
+      recorded = true;
+      await _recordRunStart(run, project, env);
+    }
+    if (recorded) {
+      await _recordRunFinish(run);
+      await _notifyRunFinished(run);
+      if (activeProject?.id == project.id) await refreshInspection();
+    } else {
+      _notifyNow();
     }
   }
 
@@ -814,7 +960,7 @@ class AppController extends ChangeNotifier {
   Future<void> startApkBuild(BuildOptions options) async {
     final project = activeProject;
     final env = activeEnvironment;
-    if (project == null || env == null || isRunning) return;
+    if (project == null || env == null || isPending(project.id, env.id, RunKind.apk)) return;
     state.settings[SettingKeys.lastBuildOptions(project.id)] = jsonEncode(options.toJson());
     await _launchRun(
       project: project,
@@ -822,7 +968,8 @@ class AppController extends ChangeNotifier {
       title: 'Build APK · ${env.label}',
       kind: RunKind.apk,
       lockOwner: 'Build APK (${env.label})',
-      execute: (session, run) => buildService.buildApk(
+      options: options,
+      execute: (session, run, project) => buildService.buildApk(
         project: project,
         env: env,
         options: options,
@@ -840,7 +987,9 @@ class AppController extends ChangeNotifier {
   }) async {
     final project = activeProject;
     final env = activeEnvironment;
-    if (project == null || env == null || isRunning) return;
+    if (project == null || env == null || isPending(project.id, env.id, RunKind.androidUpload)) {
+      return;
+    }
     final tracks = PlayTrack.expand(trackSelection);
     state.settings[SettingKeys.lastBuildOptions(project.id)] = jsonEncode(options.toJson());
     await _launchRun(
@@ -849,7 +998,8 @@ class AppController extends ChangeNotifier {
       title: 'Build & Upload Android · ${env.label} → ${tracks.join(', ')}',
       kind: RunKind.androidUpload,
       lockOwner: 'Android upload (${env.label})',
-      execute: (session, run) => buildService.androidBuildAndUpload(
+      options: options,
+      execute: (session, run, project) => buildService.androidBuildAndUpload(
         project: project,
         env: env,
         options: options,
@@ -865,7 +1015,7 @@ class AppController extends ChangeNotifier {
   Future<void> startIosUpload({required BuildOptions options}) async {
     final project = activeProject;
     final env = activeEnvironment;
-    if (project == null || env == null || isRunning) return;
+    if (project == null || env == null || isPending(project.id, env.id, RunKind.iosUpload)) return;
     state.settings[SettingKeys.lastBuildOptions(project.id)] = jsonEncode(options.toJson());
     await _launchRun(
       project: project,
@@ -873,7 +1023,8 @@ class AppController extends ChangeNotifier {
       title: 'Build & Upload iOS · ${env.label} → TestFlight',
       kind: RunKind.iosUpload,
       lockOwner: 'iOS upload (${env.label})',
-      execute: (session, run) => buildService.iosBuildAndUpload(
+      options: options,
+      execute: (session, run, project) => buildService.iosBuildAndUpload(
         project: project,
         env: env,
         options: options,
@@ -911,7 +1062,11 @@ class AppController extends ChangeNotifier {
   }) async {
     final project = activeProject;
     final env = activeEnvironment;
-    if (project == null || env == null || isRunning) return;
+    if (project == null ||
+        env == null ||
+        isPending(project.id, env.id, RunKind.firebaseUpload, variant: release.platform)) {
+      return;
+    }
     state.settings[SettingKeys.firebaseRelease(project.id, env.id)] = jsonEncode(release.toJson());
     state.settings[SettingKeys.lastBuildOptions(project.id)] = jsonEncode(options.toJson());
     await _launchRun(
@@ -920,7 +1075,9 @@ class AppController extends ChangeNotifier {
       title: 'Firebase distribution · ${env.label} · ${release.platformLabel}',
       kind: RunKind.firebaseUpload,
       lockOwner: 'Firebase distribution (${env.label})',
-      execute: (session, run) => buildService.firebaseBuildAndDistribute(
+      options: options,
+      variant: release.platform,
+      execute: (session, run, project) => buildService.firebaseBuildAndDistribute(
         project: project,
         env: env,
         options: options,
@@ -932,16 +1089,25 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  void cancelActiveRun() {
-    final run = activeRun;
-    if (run == null || !run.isRunning) return;
-    _appendLine(run, '⏹ Cancelling — SIGTERM sent (SIGKILL in 5s if still running)');
+  void cancelRun(ActiveRun run) {
+    if (!run.isPending) return;
+    if (run.isRunning) {
+      _appendLine(run, '⏹ Cancelling — SIGTERM sent (SIGKILL in 5s if still running)');
+    }
     run.control?.cancel();
     _notifyNow();
   }
 
+  void selectRun(ActiveRun run) {
+    activeRun = run;
+    logDrawerOpen = true;
+    _notifyNow();
+  }
+
   Future<void> openHistoryRecord(BuildRecord record) async {
-    if (isRunning) return;
+    for (final run in runs) {
+      if (run.id == record.id) return selectRun(run);
+    }
     final envLabel =
         activeProject?.environmentById(record.environmentId)?.label ?? record.environmentId;
     final run = ActiveRun(
@@ -951,6 +1117,7 @@ class AppController extends ChangeNotifier {
       status: record.status,
       startedAt: record.startedAtLocal ?? DateTime.now(),
       environmentLabel: envLabel,
+      projectId: record.projectId,
     )
       ..finishedAt = record.finishedAtLocal
       ..fromHistory = true
@@ -958,21 +1125,22 @@ class AppController extends ChangeNotifier {
       ..errorHeadline = record.meta['error']
       ..errorSuggestion = record.meta['suggestion'];
     run.artifacts.addAll(record.artifacts);
-    if (record.logPath != null) {
-      final file = File(record.logPath!);
-      run.logFile = file;
-      try {
-        if (await file.exists()) {
-          final content = await LogService.readLog(file);
-          for (final line in content.split('\n')) {
-            run.lines.add(LogLine(line));
-          }
-        }
-      } catch (_) {}
-    }
-    activeRun = run;
-    logDrawerOpen = true;
-    _notifyNow();
+    final path = record.logPath;
+    await _showStoredLog(run, path == null ? null : File(path));
+  }
+
+  /// Opens the drawer at once and fills it when the file has been read.
+  Future<void> _showStoredLog(ActiveRun run, File? file) async {
+    run.logFile = file;
+    run.log.loading = file != null;
+    selectRun(run);
+    if (file == null) return;
+    var lines = const <String>[];
+    try {
+      if (await file.exists()) lines = await LogService.readLogLines(file.path);
+    } catch (_) {}
+    // Each stored log has its own buffer, so a slow read cannot land in another.
+    run.log.load(lines);
   }
 
   void toggleLogDrawer() {
@@ -982,8 +1150,9 @@ class AppController extends ChangeNotifier {
 
   /// Opens a standalone log file (e.g. the last log of a scheduled job).
   Future<void> openLogFile(String path, {String title = 'Log', String kind = RunKind.scheduledJob}) async {
-    if (isRunning) return;
-    final file = File(path);
+    for (final run in runs) {
+      if (run.isPending && run.logFile?.path == path) return selectRun(run);
+    }
     final run = ActiveRun(
       id: newId(),
       title: title,
@@ -992,23 +1161,14 @@ class AppController extends ChangeNotifier {
       startedAt: DateTime.now(),
     )
       ..finishedAt = DateTime.now()
-      ..fromHistory = true
-      ..logFile = file;
-    try {
-      if (await file.exists()) {
-        final content = await LogService.readLog(file);
-        for (final line in content.split('\n')) {
-          run.lines.add(LogLine(line));
-        }
-      }
-    } catch (_) {}
-    activeRun = run;
-    logDrawerOpen = true;
-    _notifyNow();
+      ..fromHistory = true;
+    await _showStoredLog(run, File(path));
   }
 
+  /// Closes the drawer and its finished runs; unavailable while any is pending.
   void closeLogDrawer() {
-    if (isRunning) return;
+    if (hasPendingRuns) return;
+    runs.clear();
     logDrawerOpen = false;
     activeRun = null;
     _notifyNow();
@@ -1133,7 +1293,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> runJobNow(ScheduledJob job) async {
-    if (isRunning) return;
+    if (isJobPending(job.id)) return;
     ProjectConfig? project;
     for (final candidate in state.projects) {
       if (candidate.id == job.projectId) {
@@ -1147,10 +1307,11 @@ class AppController extends ChangeNotifier {
             ? project.environments.first
             : EnvironmentProfile.defaults().first);
     final run = _prepareRun(
-      id: newId(),
       title: 'Scheduled build · ${env.label}',
       kind: RunKind.scheduledJob,
+      project: project,
       env: env,
+      jobId: job.id,
     );
     _appendLine(run, '▸ Running ${job.launchAgentLabel} now (${job.describeSchedule()})');
     _notifyNow();
@@ -1158,31 +1319,36 @@ class AppController extends ChangeNotifier {
       final outcome = await JobRunner.run(
         job.id,
         store: store,
+        recordId: run.id,
         onLine: (line) => _appendLine(run, line.text, stream: line.stream),
         control: run.control,
         notify: true,
         force: true,
+        scheduler: scheduler,
+        buildService: buildService,
+        keepAwake: keepAwake,
+        settings: () => state,
+        mutate: (change) async {
+          change(state);
+          _notifyNow();
+          await _save();
+        },
+        onStarted: (logPath) {
+          run.logFile = File(logPath);
+          _markRunning(run);
+        },
       );
-      state = await store.load();
       for (final candidate in state.jobs) {
         if (candidate.id == job.id && candidate.lastLogPath != null) {
           run.logFile = File(candidate.lastLogPath!);
         }
       }
-      run.status = outcome.status;
-      run.finishedAt = DateTime.now();
-      run.exitCode = outcome.exitCode;
-      run.errorHeadline = outcome.errorHeadline;
-      run.errorSuggestion = outcome.errorSuggestion;
-      run.artifacts
-        ..clear()
-        ..addAll(outcome.artifacts);
-      await refreshInspection();
+      _finishRun(run, outcome);
       _notifyNow();
+      if (activeProject?.id == project.id) await refreshInspection();
     } catch (error) {
       _appendLine(run, '✗ Unexpected error: $error');
-      run.status = RunStatus.failed;
-      run.finishedAt = DateTime.now();
+      _finishRun(run, null);
       run.errorHeadline = 'Unexpected error';
       run.errorSuggestion = error.toString();
       _notifyNow();
@@ -1240,7 +1406,7 @@ class AppController extends ChangeNotifier {
     Future<bool> Function(String path)? trash,
     void Function(UninstallStep step)? onStep,
   }) async {
-    if (isRunning) {
+    if (hasPendingRuns) {
       return const UninstallReport([
         UninstallStep(
           title: 'Uninstall',
@@ -1261,8 +1427,11 @@ class AppController extends ChangeNotifier {
     state = AppState();
     inspection = null;
     detection = null;
+    runs.clear();
     activeRun = null;
     logDrawerOpen = false;
+    _fvmCache.clear();
+    _issues.clear();
     preflightChecks = const [];
     jobLoaded.clear();
     jobErrors.clear();

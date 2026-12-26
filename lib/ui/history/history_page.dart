@@ -147,7 +147,7 @@ class _RecordRow extends StatelessWidget {
             ),
           const SizedBox(width: 8),
           OutlinedButton.icon(
-            onPressed: controller.isRunning ? null : () => controller.openHistoryRecord(record),
+            onPressed: () => controller.openHistoryRecord(record),
             icon: const Icon(Icons.article_outlined, size: 15),
             label: const Text('View log'),
           ),

@@ -88,7 +88,7 @@ class AppHeader extends StatelessWidget {
                     const SizedBox(width: 10),
                     InkWell(
                       borderRadius: BorderRadius.circular(999),
-                      onTap: controller.isRunning
+                      onTap: controller.hasPendingRunFor(project.id)
                           ? null
                           : () => showVersionDialog(
                                 context,
@@ -153,7 +153,7 @@ class AppHeader extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             OutlinedButton.icon(
-              onPressed: controller.inspecting ? null : controller.refreshInspection,
+              onPressed: controller.inspecting ? null : () => controller.refreshInspection(force: true),
               icon: controller.inspecting
                   ? const SizedBox(width: 13, height: 13, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.refresh, size: 15),

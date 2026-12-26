@@ -41,7 +41,7 @@ class _FvmStepState extends State<FvmStep> {
       _info = info;
       _loading = false;
     });
-    controller.refreshInspection();
+    controller.refreshInspection(force: true);
   }
 
   Future<void> _run(CommandSpec spec, String label) async {

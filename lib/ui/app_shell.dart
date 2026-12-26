@@ -59,8 +59,7 @@ class _AppShellState extends State<AppShell> {
             child: Column(
               children: [
                 Expanded(child: page),
-                if (controller.logDrawerOpen && controller.activeRun != null)
-                  const SizedBox(height: 290, child: LogDrawer()),
+                if (controller.logDrawerOpen && controller.activeRun != null) const LogDrawer(),
               ],
             ),
           ),

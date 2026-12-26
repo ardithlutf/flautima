@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../models/app_state.dart';
+import '../../services/build_scheduler.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_widgets.dart';
@@ -180,9 +181,34 @@ class _GeneralCardState extends State<_GeneralCard> {
             style: TextStyle(fontSize: 11.5, color: Palette.textMuted),
           ),
           const SizedBox(height: 14),
+          const FieldLabel('Parallel builds'),
+          SizedBox(
+            width: 190,
+            child: AppDropdown<int>(
+              value: controller.parallelBuilds,
+              items: [
+                for (var count = 1; count <= BuildScheduler.maxSlots; count++)
+                  DropdownMenuItem(value: count, child: Text('$count at a time')),
+              ],
+              onChanged: (value) async {
+                if (value == null) return;
+                await controller.setSetting(SettingKeys.maxParallelBuilds, '$value');
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          ToggleRow(
+            title: 'One build at a time on battery',
+            subtitle: 'Queues further builds while this Mac is unplugged; running builds continue',
+            value: controller.oneBuildOnBattery,
+            onChanged: (value) async {
+              await controller.setSetting(SettingKeys.oneBuildOnBattery, value ? 'true' : 'false');
+            },
+          ),
+          const SizedBox(height: 10),
           ToggleRow(
             title: 'Keep Mac awake during builds',
-            subtitle: 'Holds a caffeinate -i -m -s assertion while a build or upload runs',
+            subtitle: 'Stops idle sleep while a build or upload runs (caffeinate -i -s)',
             value: keepAwake,
             onChanged: (value) async {
               await controller.setSetting(SettingKeys.keepAwakeDuringJobs, value ? 'true' : 'false');

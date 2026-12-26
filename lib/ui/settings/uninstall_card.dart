@@ -14,7 +14,7 @@ class UninstallCard extends StatelessWidget {
     final controller = AppScope.of(context);
     final projects = controller.state.projects.length;
     final jobs = controller.state.jobs.length;
-    final running = controller.isRunning;
+    final running = controller.hasPendingRuns;
 
     Widget bullet(String text) {
       return Padding(

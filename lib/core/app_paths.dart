@@ -17,8 +17,11 @@ class AppPaths {
   static String get stateFile => '$appSupport/state.json';
   static String get locksDir => '$appSupport/locks';
 
-  /// Standard macOS locations keyed by [bundleId]; only used by the uninstaller.
+  /// Standard macOS locations keyed by [bundleId]; the uninstaller removes them.
   static String get cachesDir => '$home/Library/Caches/$bundleId';
+
+  /// Temporary project copies for parallel builds.
+  static String get workspacesDir => '$cachesDir/workspaces';
   static String get preferencesFile => '$home/Library/Preferences/$bundleId.plist';
   static String get httpStoragesDir => '$home/Library/HTTPStorages/$bundleId';
   static String get webKitDir => '$home/Library/WebKit/$bundleId';
